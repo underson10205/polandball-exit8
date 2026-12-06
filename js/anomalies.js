@@ -816,6 +816,170 @@ window.ANOMALIES = [
     diff: 1,
     spook: 1,
     hint: '翼の生えたポーランド・フサリアが颯爽と空を飛んで横切っていった！'
+  },
+
+  // ========================================================
+  // 5. 備品（ベンチ・自販機・時計・消火器・路線図）系 (20種類: #101 - #120)
+  // ========================================================
+  {
+    id: 'bench_poland_sit',
+    name: 'ベンチでひと休み',
+    category: '備品',
+    diff: 1,
+    spook: 1,
+    hint: 'いつも空いているベンチの上に、スイスボールがのんびり座っていた！'
+  },
+  {
+    id: 'bench_upside_down',
+    name: 'ひっくり返ったベンチ',
+    category: '備品',
+    diff: 1,
+    spook: 1,
+    hint: '地下通路のベンチが上下さかさまにひっくり返っていた！'
+  },
+  {
+    id: 'bench_long',
+    name: '超ロングベンチ',
+    category: '備品',
+    diff: 1,
+    spook: 1,
+    hint: 'ベンチの1台が横に異常に長く伸びていた！'
+  },
+  {
+    id: 'bench_missing',
+    name: '消えたベンチ',
+    category: '備品',
+    diff: 2,
+    spook: 1,
+    hint: 'いつも2台あるはずのベンチのうち、1台が丸ごと消えていた！'
+  },
+  {
+    id: 'vending_red',
+    name: '真っ赤な自動販売機',
+    category: '備品',
+    diff: 1,
+    spook: 1,
+    hint: 'いつも青い自動販売機の1台が真っ赤になっていた！'
+  },
+  {
+    id: 'vending_ball_inside',
+    name: '自販機の中身がボール！？',
+    category: '備品',
+    diff: 1,
+    spook: 1,
+    hint: '自動販売機のショーケースの中に、ジュースじゃなくてポーランドボールが並んでいた！'
+  },
+  {
+    id: 'vending_soldout',
+    name: 'ぜんぶ売切の自販機',
+    category: '備品',
+    diff: 2,
+    spook: 1,
+    hint: '自動販売機のボタンがぜんぶ真っ赤な「売切」になっていた！'
+  },
+  {
+    id: 'vending_shaking',
+    name: 'ガタガタ暴れる自販機',
+    category: '備品',
+    diff: 2,
+    spook: 2,
+    hint: '自動販売機が「ガタガタ！」と激しく揺れていた！'
+  },
+  {
+    id: 'trash_overflow',
+    name: 'ゴミ箱が山盛り！',
+    category: '備品',
+    diff: 1,
+    spook: 1,
+    hint: '自販機のとなりのゴミ箱から空き缶やゴミが山盛りあふれていた！'
+  },
+  {
+    id: 'trash_peek',
+    name: 'ゴミ箱から覗き見',
+    category: '備品',
+    diff: 2,
+    spook: 2,
+    hint: 'ゴミ箱の中からスウェーデンボールがひょっこり顔を出していた！'
+  },
+  {
+    id: 'clock_fast',
+    name: 'グルグル暴走時計',
+    category: '備品',
+    diff: 2,
+    spook: 2,
+    hint: '壁掛け時計の針がものすごいスピードでグルグル回っていた！'
+  },
+  {
+    id: 'clock_giant',
+    name: '超巨大な壁時計',
+    category: '備品',
+    diff: 1,
+    spook: 1,
+    hint: '壁掛け時計の1つが異常にデカくなっていた！'
+  },
+  {
+    id: 'clock_blood_red',
+    name: '真っ赤な時計',
+    category: '備品',
+    diff: 2,
+    spook: 2,
+    hint: 'いつも白い駅時計の文字盤が真っ赤になっていた！'
+  },
+  {
+    id: 'extinguisher_blue',
+    name: '青い消火器！？',
+    category: '備品',
+    diff: 2,
+    spook: 1,
+    hint: 'いつも真っ赤な消火器が青色になっていた！'
+  },
+  {
+    id: 'extinguisher_giant',
+    name: 'ジャイアント消火器',
+    category: '備品',
+    diff: 1,
+    spook: 1,
+    hint: '床に置いてある消火器がドデカサイズに巨大化していた！'
+  },
+  {
+    id: 'extinguisher_missing',
+    name: '消火器がない！',
+    category: '備品',
+    diff: 3,
+    spook: 1,
+    hint: '壁の「消火器」サインの下から、消火器本体だけが消えていた！'
+  },
+  {
+    id: 'camera_red_follow',
+    name: 'ロックオンする防犯カメラ',
+    category: '備品',
+    diff: 3,
+    spook: 3,
+    hint: '天井の防犯カメラが真っ赤に光って、キミをずっと追尾していた！'
+  },
+  {
+    id: 'exit_light_run',
+    name: '赤い非常口マーク',
+    category: '備品',
+    diff: 3,
+    spook: 2,
+    hint: 'いつも緑色の非常口マークが真っ赤になって逆向きに走っていた！'
+  },
+  {
+    id: 'exit_light_ball',
+    name: 'ポーランドボール非常口',
+    category: '備品',
+    diff: 2,
+    spook: 1,
+    hint: '緑の非常口マークのピクトグラムがポーランドボールになっていた！'
+  },
+  {
+    id: 'routemap_glitch',
+    name: 'おかしな路線図',
+    category: '備品',
+    diff: 2,
+    spook: 2,
+    hint: '通路の真ん中の路線図が「でられない」「ずっとループ」に変わっていた！'
   }
 ];
 

@@ -15,6 +15,15 @@
   const DOOR_XS = [1210, 3010, 3910];
   const LIGHT_XS = [460, 960, 1460, 1960, 2460, 2960, 3460, 3960, 4460, 4960];
   const SIGN_XS = [560, 1600, 2700, 3800, 4840];
+  // Subway furniture & props
+  const BENCH_XS = [1430, 3230];
+  const VENDING_XS = [2010, 4110];
+  const TRASH_XS = [2130, 4230];
+  const CLOCK_XS = [1000, 3680];
+  const EXT_XS = [1860, 4560];
+  const CAM_XS = [1320, 3400];
+  const EXITLIGHT_XS = [2320, 4680];
+  const ROUTEMAP_X = 2780;
 
   const STORAGE_KEY = 'polandball_exit8_save_v2';
 
@@ -178,7 +187,7 @@
     // 68% anomaly, 32% normal
     if (Math.random() > 0.68) return null;
 
-    // Until all 100 anomalies are found, never repeat an already-discovered anomaly!
+    // Until all anomalies are found, never repeat an already-discovered anomaly!
     const undiscovered = window.ANOMALIES.filter(a => !saveData.found.includes(a.id));
     let pool = undiscovered.length > 0
       ? undiscovered.filter(a => a.id !== state.lastAnomalyId)
@@ -187,21 +196,7 @@
       pool = undiscovered.length > 0 ? undiscovered : window.ANOMALIES;
     }
 
-    const weighted = [];
-    for (const a of pool) {
-      let w = 2;
-      if (saveData.diffMode === 'easy') {
-        if (a.diff === 1) w = 6;
-        else if (a.diff === 2) w = 2;
-        else w = 1;
-      } else if (saveData.diffMode === 'hard') {
-        if (a.diff === 3) w = 6;
-        else if (a.diff === 2) w = 3;
-        else w = 1;
-      }
-      for (let i = 0; i < w; i++) weighted.push(a);
-    }
-    const chosen = weighted[Math.floor(Math.random() * weighted.length)];
+    const chosen = pool[Math.floor(Math.random() * pool.length)];
     state.lastAnomalyId = chosen.id;
     return chosen;
   }
@@ -710,6 +705,9 @@
 
     // 6. Posters
     drawPosters(ctx, camX, aId);
+
+    // 6.5. Subway props (benches, vending machines, trash bins, clocks, extinguishers, cameras, exit lights, route map)
+    drawSubwayProps(ctx, camX, aId);
 
     if (aId === 'wall_graffiti') drawWallGraffiti(ctx, camX);
 
@@ -1561,6 +1559,416 @@
     ctx.fillStyle = '#1e293b';
     ctx.font = '800 11px "M PLUS Rounded 1c", sans-serif';
     ctx.fillText('SECURITY CAM', 63, 148);
+  }
+
+  // ================= SUBWAY PROPS & FURNITURE =================
+  function drawSubwayProps(ctx, camX, aId) {
+    drawRouteMap(ctx, camX, aId);
+    drawWallClocks(ctx, camX, aId);
+    drawSecurityCameras(ctx, camX, aId);
+    drawExitLights(ctx, camX, aId);
+    drawExtinguishers(ctx, camX, aId);
+    drawVendingMachines(ctx, camX, aId);
+    drawTrashBins(ctx, camX, aId);
+    drawBenches(ctx, camX, aId);
+  }
+
+  function drawRouteMap(ctx, camX, aId) {
+    const mx = ROUTEMAP_X - camX;
+    if (mx + 220 < 0 || mx - 20 > VIEW_W) return;
+    const my = 152, mw = 196, mh = 112;
+    const glitch = aId === 'routemap_glitch';
+
+    ctx.save();
+    ctx.fillStyle = '#ffffff';
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 3;
+    roundRect(ctx, mx, my, mw, mh, 8);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = glitch ? '#dc2626' : '#0284c7';
+    roundRect(ctx, mx, my, mw, 26, 6);
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 12px "M PLUS Rounded 1c", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(glitch ? 'ループ線（でられない）' : 'ポーランドボール地下鉄線', mx + mw / 2, my + 18);
+
+    // Line bar
+    ctx.strokeStyle = glitch ? '#dc2626' : '#facc15';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(mx + 22, my + 60);
+    ctx.lineTo(mx + mw - 22, my + 60);
+    ctx.stroke();
+
+    // Station dots
+    const stations = glitch ? ['8', '8', '8', '8', '∞'] : ['0', '2', '4', '6', '8'];
+    stations.forEach((st, i) => {
+      const sx = mx + 24 + i * 37;
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(sx, my + 60, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#0f172a';
+      ctx.font = '900 10px "M PLUS Rounded 1c", sans-serif';
+      ctx.fillText(st, sx, my + 64);
+    });
+
+    ctx.fillStyle = glitch ? '#dc2626' : '#475569';
+    ctx.font = '800 11px "M PLUS Rounded 1c", sans-serif';
+    ctx.fillText(glitch ? 'ずっと ループ ちゅう…' : '現在地：地下通路 → 8番出口', mx + mw / 2, my + 96);
+    ctx.restore();
+  }
+
+  function drawWallClocks(ctx, camX, aId) {
+    CLOCK_XS.forEach((cxW, idx) => {
+      const cx = cxW - camX;
+      if (cx < -130 || cx > VIEW_W + 130) return;
+      const isGiant = (aId === 'clock_giant' && idx === 0);
+      const r = isGiant ? 88 : 28;
+      const cy = isGiant ? 210 : 148;
+
+      ctx.save();
+      ctx.fillStyle = aId === 'clock_blood_red' ? '#dc2626' : '#ffffff';
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = isGiant ? 6 : 3.5;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Tick marks
+      ctx.strokeStyle = aId === 'clock_blood_red' ? '#fef2f2' : '#334155';
+      ctx.lineWidth = isGiant ? 3 : 1.5;
+      for (let i = 0; i < 12; i++) {
+        const ang = (i / 12) * Math.PI * 2;
+        ctx.beginPath();
+        ctx.moveTo(cx + Math.cos(ang) * r * 0.78, cy + Math.sin(ang) * r * 0.78);
+        ctx.lineTo(cx + Math.cos(ang) * r * 0.92, cy + Math.sin(ang) * r * 0.92);
+        ctx.stroke();
+      }
+
+      // Hands
+      const speedMul = aId === 'clock_fast' ? 14 : 0.15;
+      const minAng = state.time * speedMul - Math.PI / 2;
+      const hrAng = state.time * speedMul * 0.12 - Math.PI / 4;
+      ctx.strokeStyle = aId === 'clock_blood_red' ? '#ffffff' : '#0f172a';
+      ctx.lineCap = 'round';
+      ctx.lineWidth = isGiant ? 6 : 2.8;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(hrAng) * r * 0.5, cy + Math.sin(hrAng) * r * 0.5);
+      ctx.stroke();
+
+      ctx.lineWidth = isGiant ? 4 : 2;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + Math.cos(minAng) * r * 0.74, cy + Math.sin(minAng) * r * 0.74);
+      ctx.stroke();
+      ctx.restore();
+    });
+  }
+
+  function drawSecurityCameras(ctx, camX, aId) {
+    const isRedFollow = aId === 'camera_red_follow';
+    CAM_XS.forEach((cxW) => {
+      const cx = cxW - camX;
+      if (cx < -60 || cx > VIEW_W + 60) return;
+
+      ctx.save();
+      // Mount bracket
+      ctx.fillStyle = '#475569';
+      ctx.fillRect(cx - 5, CEIL_Y, 10, 16);
+
+      // Aim angle (locks onto player when anomaly!)
+      let aim = 0.35;
+      if (isRedFollow) {
+        aim = Math.atan2(state.player.y - (CEIL_Y + 20), state.player.x - cxW);
+      }
+      ctx.translate(cx, CEIL_Y + 20);
+      ctx.rotate(aim);
+
+      // Camera body
+      ctx.fillStyle = '#e2e8f0';
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 2;
+      roundRect(ctx, -12, -9, 30, 18, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      // Lens
+      ctx.fillStyle = isRedFollow ? '#dc2626' : '#0f172a';
+      ctx.fillRect(16, -6, 6, 12);
+
+      // Status LED (normal: soft green blink, anomaly: bright glowing red!)
+      const ledOn = isRedFollow || Math.floor(state.time * 2) % 2 === 0;
+      if (ledOn) {
+        ctx.fillStyle = isRedFollow ? '#ef4444' : '#22c55e';
+        ctx.beginPath();
+        ctx.arc(8, -4, isRedFollow ? 3.8 : 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    });
+  }
+
+  function drawExitLights(ctx, camX, aId) {
+    const isRedRun = aId === 'exit_light_run';
+    const isBall = aId === 'exit_light_ball';
+
+    EXITLIGHT_XS.forEach((exW) => {
+      const ex = exW - camX;
+      if (ex < -70 || ex > VIEW_W + 70) return;
+      const ew = 68, eh = 30;
+      const ey = CEIL_Y + 12;
+
+      ctx.save();
+      ctx.fillStyle = isRedRun ? '#dc2626' : '#16a34a';
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 2.5;
+      roundRect(ctx, ex - ew / 2, ey, ew, eh, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      if (isBall) {
+        window.PBRenderer.drawBall(ctx, ex, ey + eh / 2, 10, 'poland', { mood: 'happy', time: state.time });
+      } else {
+        // Simple running person pictogram
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.2;
+        const dir = isRedRun ? -1 : 1;
+        ctx.beginPath();
+        ctx.arc(ex + dir * 2, ey + 9, 3.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.beginPath();
+        ctx.moveTo(ex + dir * 2, ey + 13);
+        ctx.lineTo(ex - dir * 2, ey + 21);
+        ctx.lineTo(ex + dir * 6, ey + 26);
+        ctx.moveTo(ex - dir * 2, ey + 21);
+        ctx.lineTo(ex - dir * 9, ey + 25);
+        ctx.moveTo(ex + dir * 1, ey + 15);
+        ctx.lineTo(ex + dir * 9, ey + 17);
+        ctx.stroke();
+      }
+      ctx.restore();
+    });
+  }
+
+  function drawExtinguishers(ctx, camX, aId) {
+    EXT_XS.forEach((exW, idx) => {
+      const ex = exW - camX;
+      if (ex < -80 || ex > VIEW_W + 80) return;
+
+      // Wall sign plate "消火器"
+      ctx.save();
+      ctx.fillStyle = '#dc2626';
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 2;
+      roundRect(ctx, ex - 22, FLOOR_Y - 122, 44, 20, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 10px "M PLUS Rounded 1c", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('消火器', ex, FLOOR_Y - 108);
+
+      if (aId === 'extinguisher_missing' && idx === 0) {
+        ctx.restore();
+        return;
+      }
+
+      const scale = (aId === 'extinguisher_giant' && idx === 0) ? 2.4 : 1;
+      const bodyColor = aId === 'extinguisher_blue' ? '#2563eb' : '#dc2626';
+
+      ctx.translate(ex, FLOOR_Y);
+      ctx.scale(scale, scale);
+
+      // Tank
+      ctx.fillStyle = bodyColor;
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 2.2;
+      roundRect(ctx, -12, -52, 24, 52, 7);
+      ctx.fill();
+      ctx.stroke();
+      // White label stripe
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(-10, -34, 20, 12);
+      // Nozzle & handle
+      ctx.fillStyle = '#1e293b';
+      ctx.fillRect(-4, -60, 8, 9);
+      ctx.beginPath();
+      ctx.moveTo(4, -56);
+      ctx.quadraticCurveTo(18, -56, 16, -24);
+      ctx.lineWidth = 3;
+      ctx.stroke();
+      ctx.restore();
+    });
+  }
+
+  function drawVendingMachines(ctx, camX, aId) {
+    VENDING_XS.forEach((vxW, idx) => {
+      const vx = vxW - camX;
+      if (vx + 110 < 0 || vx - 20 > VIEW_W) return;
+      const vw = 96, vh = 176;
+      const vy = FLOOR_Y - vh;
+
+      const shakeX = (aId === 'vending_shaking' && idx === 0) ? Math.sin(state.time * 55) * 4.5 : 0;
+      const isRed = (aId === 'vending_red' && idx === 0);
+
+      ctx.save();
+      ctx.translate(vx + shakeX, vy);
+
+      // Body
+      ctx.fillStyle = isRed ? '#dc2626' : '#2563eb';
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 3;
+      roundRect(ctx, 0, 0, vw, vh, 8);
+      ctx.fill();
+      ctx.stroke();
+
+      // Showcase window
+      ctx.fillStyle = '#f8fafc';
+      roundRect(ctx, 8, 12, vw - 16, 84, 5);
+      ctx.fill();
+      ctx.stroke();
+
+      // Drinks OR Polandballs inside!
+      if (aId === 'vending_ball_inside' && idx === 0) {
+        const balls = ['poland', 'japan', 'usa', 'uk', 'france', 'italy'];
+        balls.forEach((bid, bIdx) => {
+          const col = bIdx % 3;
+          const row = Math.floor(bIdx / 3);
+          window.PBRenderer.drawBall(ctx, 22 + col * 26, 36 + row * 38, 11, bid, {
+            mood: 'happy', time: state.time + bIdx
+          });
+        });
+      } else {
+        const canColors = ['#ef4444', '#facc15', '#38bdf8', '#4ade80'];
+        for (let row = 0; row < 2; row++) {
+          for (let col = 0; col < 4; col++) {
+            ctx.fillStyle = canColors[(row + col) % canColors.length];
+            roundRect(ctx, 14 + col * 18, 20 + row * 38, 12, 22, 3);
+            ctx.fill();
+            // Price button / sold out lamp
+            ctx.fillStyle = aId === 'vending_soldout' ? '#dc2626' : '#22c55e';
+            ctx.fillRect(14 + col * 18, 45 + row * 38, 12, 5);
+          }
+        }
+      }
+
+      // Label bar
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 11px "M PLUS Rounded 1c", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(aId === 'vending_soldout' ? 'ぜんぶ売切' : 'DRINK', vw / 2, 116);
+
+      // Pickup flap
+      ctx.fillStyle = '#1e293b';
+      roundRect(ctx, 12, 126, vw - 24, 34, 5);
+      ctx.fill();
+
+      ctx.restore();
+    });
+  }
+
+  function drawTrashBins(ctx, camX, aId) {
+    TRASH_XS.forEach((txW, idx) => {
+      const tx = txW - camX;
+      if (tx < -60 || tx > VIEW_W + 60) return;
+      const bw = 44, bh = 58;
+      const by = FLOOR_Y - bh;
+
+      ctx.save();
+      ctx.translate(tx, by);
+
+      // Overflowing trash anomaly
+      if (aId === 'trash_overflow' && idx === 0) {
+        const colors = ['#ef4444', '#38bdf8', '#facc15', '#4ade80', '#e2e8f0'];
+        [[-14, -8], [-2, -16], [12, -10], [22, -4], [-20, 48], [48, 50]].forEach(([ox, oy], i) => {
+          ctx.fillStyle = colors[i % colors.length];
+          ctx.strokeStyle = '#1e293b';
+          ctx.lineWidth = 1.8;
+          ctx.beginPath();
+          ctx.arc(bw / 2 + ox, oy, 8, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        });
+      }
+
+      // Peeking Swedenball anomaly
+      if (aId === 'trash_peek' && idx === 0) {
+        window.PBRenderer.drawBall(ctx, bw / 2, -6 + Math.sin(state.time * 3) * 3, 18, 'sweden', {
+          mood: 'normal', lookX: -0.15, time: state.time
+        });
+      }
+
+      // Bin body
+      ctx.fillStyle = '#e2e8f0';
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 2.5;
+      roundRect(ctx, 0, 0, bw, bh, 5);
+      ctx.fill();
+      ctx.stroke();
+      // Top slot
+      ctx.fillStyle = '#334155';
+      roundRect(ctx, 8, 8, bw - 16, 12, 4);
+      ctx.fill();
+      // Recycle stripe
+      ctx.fillStyle = '#22c55e';
+      ctx.fillRect(6, 28, bw - 12, 8);
+      ctx.restore();
+    });
+  }
+
+  function drawBenches(ctx, camX, aId) {
+    BENCH_XS.forEach((bxW, idx) => {
+      if (aId === 'bench_missing' && idx === 0) return;
+
+      const isLong = (aId === 'bench_long' && idx === 0);
+      const isUpsideDown = (aId === 'bench_upside_down' && idx === 0);
+      const bw = isLong ? 270 : 124;
+      const bh = 52;
+      const bx = bxW - bw / 2 - camX;
+      if (bx + bw < -30 || bx > VIEW_W + 30) return;
+
+      ctx.save();
+      ctx.translate(bx + bw / 2, FLOOR_Y - bh / 2);
+      if (isUpsideDown) ctx.scale(1, -1);
+      ctx.translate(-bw / 2, -bh / 2);
+
+      // Iron legs
+      ctx.fillStyle = '#334155';
+      ctx.fillRect(10, 12, 8, bh - 12);
+      ctx.fillRect(bw - 18, 12, 8, bh - 12);
+
+      // Wooden backrest
+      ctx.fillStyle = '#d97706';
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 2.5;
+      roundRect(ctx, 0, 0, bw, 16, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      // Wooden seat
+      ctx.fillStyle = '#f59e0b';
+      roundRect(ctx, -4, 24, bw + 8, 12, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      // Sitting Switzerlandball anomaly!
+      if (aId === 'bench_poland_sit' && idx === 0) {
+        window.PBRenderer.drawBall(ctx, bx + bw / 2, FLOOR_Y - 46, 24, 'swiss_ball', {
+          mood: 'happy', time: state.time, moving: false
+        });
+      }
+    });
   }
 
   function drawWallGraffiti(ctx, camX) {
