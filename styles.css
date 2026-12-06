@@ -418,6 +418,31 @@ body {
   font-size: 13px;
 }
 
+.dex-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn-reset {
+  font-family: inherit;
+  font-weight: 800;
+  font-size: 12px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  border: 2px solid #94a3b8;
+  background: #f8fafc;
+  color: #475569;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.btn-reset:hover {
+  background: #fef2f2;
+  border-color: #dc2626;
+  color: #b91c1c;
+}
+
 /* Dex Modal */
 .dex-card-modal {
   max-width: 840px;

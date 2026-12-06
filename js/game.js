@@ -52,6 +52,7 @@
   const btnDex = document.getElementById('btnDex');
   const btnDexHud = document.getElementById('btnDexHud');
   const btnDexClose = document.getElementById('btnDexClose');
+  const btnResetData = document.getElementById('btnResetData');
   const btnMute = document.getElementById('btnMute');
   const btnTitle = document.getElementById('btnTitle');
   const btnPlayAgain = document.getElementById('btnPlayAgain');
@@ -2625,6 +2626,24 @@
   btnDex.addEventListener('click', openDex);
   btnDexHud.addEventListener('click', openDex);
   btnDexClose.addEventListener('click', () => dexModal.classList.add('hidden'));
+
+  if (btnResetData) {
+    btnResetData.addEventListener('click', () => {
+      const ok = window.confirm('見つけた異変図鑑とベストタイムをすべてリセットして、未発見（0 / 120）の状態に戻しますか？');
+      if (!ok) return;
+      saveData.found = [];
+      saveData.bestTime = null;
+      saveData.clears = 0;
+      state.lastAnomalyId = null;
+      try {
+        localStorage.removeItem('polandball_exit8_save_v1');
+      } catch (_) {}
+      persistSave();
+      updateHud();
+      renderDexCards();
+      showToast('🗑 データをリセットしました！（図鑑 0 / 120）', 'info', 3.0);
+    });
+  }
 
   btnTitle.addEventListener('click', () => {
     state.mode = 'title';
