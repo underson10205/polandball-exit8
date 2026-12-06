@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ポーランドボール 8番出口 | POLANDBALL EXIT 8</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top HUD Bar -->
+    <header class="hud-bar">
+      <div class="hud-brand">
+        <span class="exit-badge">出口 <strong id="hudExitNum">0</strong></span>
+        <span class="brand-title">ポーランドボール 8番出口</span>
+      </div>
+      <div class="hud-stats">
+        <div class="stat-pill" title="クリアタイム">⏱ <span id="hudTimer">00:00</span></div>
+        <button type="button" id="btnDexHud" class="btn-pill">📖 図鑑 <span id="hudFoundCount">0 / 28</span></button>
+        <button type="button" id="btnMute" class="btn-pill">🔊 ON</button>
+        <button type="button" id="btnTitle" class="btn-pill">🏠 タイトル</button>
+      </div>
+    </header>
+
+    <!-- Game Viewport -->
+    <main class="stage-wrap">
+      <canvas id="gameCanvas"></canvas>
+
+      <!-- Guide Banner -->
+      <div id="guideBanner" class="guide-banner hidden"></div>
+
+      <!-- Toast Notification -->
+      <div id="toast" class="toast"></div>
+
+      <!-- Title Modal -->
+      <div id="titleModal" class="modal-backdrop">
+        <div class="modal-card title-card">
+          <div class="subway-sign">
+            <span class="sign-num">8</span>
+            <div class="sign-text">
+              <h1>ポーランドボール 8番出口</h1>
+              <p>POLANDBALL EXIT 8 — 2D 異変さがし</p>
+            </div>
+          </div>
+
+          <div class="rules-box">
+            <div class="rule-item">🔍 <strong>異変を見逃さないこと！</strong>（ポスター・ドア・すれ違うドイツボールをよく見よう）</div>
+            <div class="rule-item">⬅️ <strong>異変を見つけたら</strong>、すぐに左の入口へ<strong>引き返す</strong>こと！</div>
+            <div class="rule-item">➡️ <strong>異変がなければ</strong>、右の出口へ<strong>進む</strong>こと！</div>
+            <div class="rule-item">🎉 <strong>8番出口</strong>から外に出られたらクリア！</div>
+          </div>
+
+          <div class="section-label">じぶんのポーランドボールを選ぼう！</div>
+          <div id="charGrid" class="char-grid"></div>
+
+          <label class="hint-toggle">
+            <input type="checkbox" id="hintToggle" checked />
+            <span>ミスしたときに「さっきの異変ヒント」を表示する（おすすめ）</span>
+          </label>
+
+          <div class="modal-actions">
+            <button type="button" id="btnStart" class="btn-primary">▶ ゲームスタート！</button>
+            <button type="button" id="btnDex" class="btn-secondary">📖 異変図鑑を見る</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Anomaly Encyclopedia Modal -->
+      <div id="dexModal" class="modal-backdrop hidden">
+        <div class="modal-card dex-card-modal">
+          <div class="modal-header">
+            <div>
+              <h2>📖 異変図鑑（コレクション）</h2>
+              <p id="dexProgress" class="dex-sub">0 / 28 発見！</p>
+            </div>
+            <button type="button" id="btnDexClose" class="btn-close">✕ とじる</button>
+          </div>
+          <div id="dexGrid" class="dex-grid"></div>
+        </div>
+      </div>
+
+      <!-- Clear Modal -->
+      <div id="clearModal" class="modal-backdrop hidden">
+        <div class="modal-card clear-card">
+          <div class="clear-badge">🎉 ESCAPE SUCCESS!! 🎉</div>
+          <h2>8番出口から脱出できたよ！</h2>
+          <p class="clear-sub">おめでとう！外の青空がまぶしいね！</p>
+          <div class="clear-stats">
+            <div class="clear-stat">
+              <span>クリアタイム</span>
+              <strong id="clearTimeVal">00:00</strong>
+            </div>
+            <div class="clear-stat">
+              <span>ベストタイム</span>
+              <strong id="clearBestVal">00:00</strong>
+            </div>
+            <div class="clear-stat">
+              <span>見つけた異変</span>
+              <strong id="clearDexVal">0 / 28</strong>
+            </div>
+          </div>
+          <div class="modal-actions">
+            <button type="button" id="btnPlayAgain" class="btn-primary">🔁 もういちど遊ぶ</button>
+            <button type="button" id="btnClearTitle" class="btn-secondary">🏠 タイトルへ</button>
+          </div>
+        </div>
+      </div>
+    </main>
+
+    <!-- Bottom Controls & Key Guide -->
+    <footer class="controls-bar">
+      <div class="key-hints">
+        <span><kbd>←</kbd> <kbd>→</kbd> / <kbd>A</kbd> <kbd>D</kbd> 移動</span>
+        <span><kbd>Shift</kbd> ダッシュ</span>
+        <span><kbd>Space</kbd> / <kbd>↑</kbd> ジャンプ</span>
+      </div>
+      <div class="touch-controls">
+        <button type="button" id="ctrlLeft" class="ctrl-btn">◀ 左（引き返す）</button>
+        <button type="button" id="ctrlJump" class="ctrl-btn">⬆ ジャンプ</button>
+        <button type="button" id="ctrlDash" class="ctrl-btn">⚡ ダッシュ</button>
+        <button type="button" id="ctrlRight" class="ctrl-btn">右（進む） ▶</button>
+      </div>
+    </footer>
+  </div>
+
+  <script src="js/polandballRenderer.js"></script>
+  <script src="js/audio.js"></script>
+  <script src="js/anomalies.js"></script>
+  <script src="js/game.js"></script>
+</body>
+</html>
