@@ -1,16 +1,22 @@
-// Polandball Exit 8 - Main Game Engine & 2D Side-Scroll Renderer
+// Polandball Exit 8 - Main Game Engine (2x Long Corridor & 100 Anomalies!)
 (() => {
-  const WORLD_W = 2800;
+  const WORLD_W = 5400; // 2x long subway corridor for deeper exploration!
   const VIEW_W = 960;
   const VIEW_H = 540;
   const FLOOR_Y = 432;
   const CEIL_Y = 78;
-  const PLAYER_R = 30;
-  const LEFT_EXIT_X = 68;
-  const RIGHT_EXIT_X = WORLD_W - 68;
-  const START_X = 215;
+  const BASE_PLAYER_R = 30;
+  const LEFT_EXIT_X = 72;
+  const RIGHT_EXIT_X = WORLD_W - 72;
+  const START_X = 220;
 
-  const STORAGE_KEY = 'polandball_exit8_save_v1';
+  // Normal corridor layout coordinates (spaced cleanly along 5400px)
+  const POSTER_XS = [760, 1660, 2560, 3460, 4360];
+  const DOOR_XS = [1210, 3010, 3910];
+  const LIGHT_XS = [460, 960, 1460, 1960, 2460, 2960, 3460, 3960, 4460, 4960];
+  const SIGN_XS = [560, 1600, 2700, 3800, 4840];
+
+  const STORAGE_KEY = 'polandball_exit8_save_v2';
 
   // Canvas & Context
   const canvas = document.getElementById('gameCanvas');
@@ -29,7 +35,9 @@
   const charGrid = document.getElementById('charGrid');
   const dexGrid = document.getElementById('dexGrid');
   const dexProgress = document.getElementById('dexProgress');
+  const dexFilters = document.getElementById('dexFilters');
   const hintToggle = document.getElementById('hintToggle');
+  const diffModeSelect = document.getElementById('diffModeSelect');
 
   const btnStart = document.getElementById('btnStart');
   const btnDex = document.getElementById('btnDex');
@@ -40,18 +48,19 @@
   const btnPlayAgain = document.getElementById('btnPlayAgain');
   const btnClearTitle = document.getElementById('btnClearTitle');
 
-  // Persistent save data
+  let currentDexFilter = 'all';
   let saveData = loadSave();
 
   function loadSave() {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('polandball_exit8_save_v1');
       if (raw) {
         const parsed = JSON.parse(raw);
         return {
           found: Array.isArray(parsed.found) ? parsed.found : [],
           selectedBall: parsed.selectedBall || 'poland',
           showHints: parsed.showHints !== false,
+          diffMode: parsed.diffMode || 'balanced', // 'balanced' | 'easy' | 'hard'
           bestTime: typeof parsed.bestTime === 'number' ? parsed.bestTime : null,
           clears: parsed.clears || 0
         };
@@ -61,6 +70,7 @@
       found: [],
       selectedBall: 'poland',
       showHints: true,
+      diffMode: 'balanced',
       bestTime: null,
       clears: 0
     };
@@ -73,71 +83,56 @@
   }
 
   // Input state
-  const keys = {
-    left: false,
-    right: false,
-    shift: false,
-    jump: false
-  };
+  const keys = { left: false, right: false, shift: false, jump: false };
 
   // Game state
   const state = {
     mode: 'title', // 'title' | 'playing' | 'transition' | 'clear_walk' | 'cleared'
     exitNum: 0,
     tutorialDone: false,
-    currentAnomaly: null, // anomaly object or null
+    currentAnomaly: null,
     lastAnomalyId: null,
     elapsedRun: 0,
     time: 0,
     cameraX: 0,
     shake: 0,
     fadeAlpha: 0,
-    fadeDir: 0, // 1 = fading out, -1 = fading in
+    fadeDir: 0,
     fadeCallback: null,
     toastTimer: 0,
 
     player: {
       x: START_X,
-      y: FLOOR_Y - PLAYER_R,
+      y: FLOOR_Y - BASE_PLAYER_R,
       vy: 0,
       vx: 0,
-      facing: 1, // 1 right, -1 left
+      facing: 1,
       grounded: true,
       moving: false,
       stepTimer: 0,
       mood: 'normal'
     },
 
-    // NPC walker (German businessman ball)
     walker: {
-      x: 2450,
+      x: 4200,
       y: FLOOR_Y - 30,
-      speed: 105,
+      speed: 115,
       dir: -1,
       active: true
     },
 
-    // Special anomaly runtime states
-    anomalyState: {
-      flickerDark: false,
-      flickerTimer: 0,
-      knockTimer: 0,
-      knockShake: 0,
-      reichtangleActive: false,
-      reichtangleX: 2720,
-      stalkerActive: false,
-      stalkerX: 120,
-      stalkerCaught: false,
-      ufoX: 2500,
-      wrongSignText: '888',
-      giantPosterIdx: 2
-    },
-
-    // Clear celebration particles
-    fireworks: []
+    anomalyState: {},
+    fireworks: [],
+    ambientParticles: []
   };
 
-  // Setup Canvas HiDPI
+  function getPlayerRadius() {
+    const aId = state.currentAnomaly ? state.currentAnomaly.id : null;
+    if (aId === 'player_giant') return 58;
+    if (aId === 'player_tiny') return 14;
+    return BASE_PLAYER_R;
+  }
+
   function resizeCanvas() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = VIEW_W * dpr;
@@ -147,7 +142,6 @@
   resizeCanvas();
   window.addEventListener('resize', resizeCanvas);
 
-  // Toast notification
   function showToast(msg, type = 'info', duration = 3.2) {
     toastEl.textContent = msg;
     toastEl.className = 'toast show ' + type;
@@ -160,10 +154,10 @@
     hudTimer.textContent = formatTime(state.elapsedRun);
 
     if (state.mode === 'playing' && state.exitNum === 0 && !state.tutorialDone) {
-      guideBanner.textContent = 'まずは0番出口！ふつうの通路をよく覚えて、右の曲がり角へ進もう →';
+      guideBanner.textContent = 'まずは0番出口！長い通路をよく観察して、右の曲がり角へ進もう →（Shiftでダッシュ）';
       guideBanner.classList.remove('hidden');
     } else if (state.mode === 'clear_walk') {
-      guideBanner.textContent = '🎉 8番出口に到着！右の階段から外へ出よう！ →';
+      guideBanner.textContent = '🎉 8番出口に到着！右の階段から外の青空へ出よう！ →';
       guideBanner.classList.remove('hidden');
     } else {
       guideBanner.classList.add('hidden');
@@ -177,39 +171,56 @@
     return `${String(m).padStart(2, '0')}:${String(r).padStart(2, '0')}`;
   }
 
-  // Pick anomaly for the next corridor
   function pickNextAnomaly(exitNum) {
-    // Exit 0 first time is always normal so player learns baseline
-    if (exitNum === 0 && !state.tutorialDone) {
-      return null;
-    }
-    // Exit 8 is the escape corridor (no anomaly)
-    if (exitNum >= 8) {
-      return null;
-    }
+    if (exitNum === 0 && !state.tutorialDone) return null;
+    if (exitNum >= 8) return null;
 
-    // 65% anomaly, 35% normal
-    if (Math.random() > 0.65) {
-      return null;
-    }
+    // 68% anomaly, 32% normal
+    if (Math.random() > 0.68) return null;
 
     const pool = window.ANOMALIES.filter(a => a.id !== state.lastAnomalyId);
-    // Prefer undiscovered anomalies (3x weight)
     const weighted = [];
     for (const a of pool) {
-      const weight = saveData.found.includes(a.id) ? 1 : 3;
-      for (let i = 0; i < weight; i++) weighted.push(a);
+      let w = saveData.found.includes(a.id) ? 1 : 4;
+      if (saveData.diffMode === 'easy') {
+        if (a.diff === 1) w *= 3;
+        else if (a.diff === 3) w = Math.max(1, Math.floor(w * 0.4));
+      } else if (saveData.diffMode === 'hard') {
+        if (a.diff === 3) w *= 4;
+        else if (a.diff === 2) w *= 2;
+      }
+      for (let i = 0; i < w; i++) weighted.push(a);
     }
     const chosen = weighted[Math.floor(Math.random() * weighted.length)];
     state.lastAnomalyId = chosen.id;
     return chosen;
   }
 
-  // Setup corridor for current exitNum
+  function initParticlesForAnomaly(aId) {
+    state.ambientParticles = [];
+    if (aId === 'corridor_snow' || aId === 'corridor_bubbles' || aId === 'falling_plunger') {
+      const count = aId === 'falling_plunger' ? 28 : 75;
+      for (let i = 0; i < count; i++) {
+        state.ambientParticles.push({
+          x: Math.random() * WORLD_W,
+          y: CEIL_Y + Math.random() * (FLOOR_Y - CEIL_Y),
+          vy: aId === 'corridor_bubbles' ? -(24 + Math.random() * 35) : (40 + Math.random() * 65),
+          vx: (Math.random() - 0.5) * 30,
+          r: aId === 'corridor_snow' ? 2.5 + Math.random() * 3.5 : 8 + Math.random() * 11,
+          phase: Math.random() * Math.PI * 2,
+          hue: Math.random() * 360
+        });
+      }
+    }
+  }
+
   function setupCorridor(anomaly) {
     state.currentAnomaly = anomaly;
+    const aId = anomaly ? anomaly.id : null;
+    const pr = getPlayerRadius();
+
     state.player.x = START_X;
-    state.player.y = FLOOR_Y - PLAYER_R;
+    state.player.y = FLOOR_Y - pr;
     state.player.vy = 0;
     state.player.vx = 0;
     state.player.facing = 1;
@@ -219,56 +230,58 @@
     state.shake = 0;
 
     // Walker setup
-    const aId = anomaly ? anomaly.id : null;
     state.walker.active = true;
-    state.walker.x = 2480;
+    state.walker.x = 4200;
     state.walker.y = FLOOR_Y - 30;
-    state.walker.speed = 105;
+    state.walker.speed = 115;
     state.walker.dir = -1;
 
-    if (aId === 'walker_fast') {
-      state.walker.speed = 360;
-      state.walker.x = 2650;
+    if (aId === 'walker_none' || aId === 'chase_reichtangle' || aId === 'chase_boulder' ||
+        aId === 'chase_alien_king' || aId === 'chase_napoleon') {
+      state.walker.active = false;
+    } else if (aId === 'walker_fast') {
+      state.walker.speed = 420;
+      state.walker.x = 4900;
     } else if (aId === 'walker_giant') {
-      state.walker.speed = 65;
-      state.walker.x = 2350;
-    } else if (aId === 'walker_stare') {
-      state.walker.x = 1540;
+      state.walker.speed = 70;
+      state.walker.x = 3900;
+    } else if (aId === 'walker_stare' || aId === 'walker_sleeping') {
+      state.walker.x = 2750;
       state.walker.speed = 0;
     } else if (aId === 'walker_reverse') {
-      state.walker.x = 460;
+      state.walker.x = 620;
       state.walker.dir = 1;
-      state.walker.speed = 95;
+      state.walker.speed = 110;
     } else if (aId === 'walker_ussr') {
-      state.walker.speed = 88;
-      state.walker.x = 2380;
+      state.walker.speed = 95;
+      state.walker.x = 3900;
     } else if (aId === 'walker_happy') {
-      state.walker.speed = 140;
-    } else if (aId === 'flag_upside_down') {
-      state.walker.speed = 100;
-      state.walker.x = 2350;
+      state.walker.speed = 155;
     } else if (aId === 'doppelganger') {
-      state.walker.speed = 100;
-      state.walker.x = 2350;
-    } else if (aId === 'chase_reichtangle') {
-      state.walker.active = false;
+      state.walker.x = 3400;
+      state.walker.speed = 110;
     }
 
-    // Anomaly specific state
     state.anomalyState = {
       flickerDark: false,
-      flickerTimer: 0.8,
-      knockTimer: 0.6,
+      flickerTimer: 0.7,
+      knockTimer: 0.5,
       knockShake: 0,
-      reichtangleActive: false,
-      reichtangleX: 2740,
+      chaseActive: false,
+      chaseX: WORLD_W - 140,
       stalkerActive: false,
-      stalkerX: 110,
-      stalkerCaught: false,
-      ufoX: 2450,
+      stalkerX: 120,
+      ufoX: 4600,
+      hussarX: 5200,
+      catX: 3500,
       wrongSignText: ['888', '???', '80', '∞'][Math.floor(Math.random() * 4)],
-      giantPosterIdx: Math.floor(Math.random() * 4)
+      targetPosterIdx: Math.floor(Math.random() * 5),
+      targetDoorIdx: Math.floor(Math.random() * 3),
+      targetLightIdx: 2 + Math.floor(Math.random() * 6),
+      glitchNum: state.exitNum
     };
+
+    initParticlesForAnomaly(aId);
 
     if (state.exitNum >= 8) {
       state.mode = 'clear_walk';
@@ -287,7 +300,6 @@
     state.fadeCallback = callback;
   }
 
-  // Handle reaching left (turn back) or right (go forward)
   function resolveChoice(wentForward) {
     const hasAnomaly = !!state.currentAnomaly;
     const isCorrect = wentForward ? !hasAnomaly : hasAnomaly;
@@ -304,7 +316,7 @@
         if (isNew) {
           saveData.found.push(a.id);
           persistSave();
-          showToast(`✨ 新しい異変を発見！「${a.name}」を図鑑に登録！`, 'success', 3.6);
+          showToast(`✨ 新発見！「${a.name}」(★${a.diff}) を図鑑に登録！ (${saveData.found.length}/100)`, 'success', 3.6);
         } else {
           showToast(`👍 ナイス判断！異変「${a.name}」を見抜いた！`, 'success', 2.4);
         }
@@ -322,9 +334,9 @@
       state.player.mood = 'hurt';
       if (saveData.showHints) {
         if (hasAnomaly) {
-          showToast(`❌ 0番出口に戻った… 異変あり：${state.currentAnomaly.hint}`, 'danger', 4.8);
+          showToast(`❌ 0番出口へ逆戻り… 異変(★${state.currentAnomaly.diff})：${state.currentAnomaly.hint}`, 'danger', 5.0);
         } else {
-          showToast('❌ 0番出口に戻った… さっきの通路は「異変なし」だったよ！', 'danger', 3.6);
+          showToast('❌ 0番出口へ逆戻り… さっきの通路は「異変なし」だったよ！', 'danger', 3.6);
         }
       } else {
         showToast('❌ 0番出口に戻ってしまった…', 'danger', 2.6);
@@ -337,7 +349,6 @@
     }
   }
 
-  // Trigger caught by dangerous anomaly (Reichtangle / Stalker)
   function triggerCaught(reasonText) {
     if (state.mode !== 'playing') return;
     window.SoundFX.playAlert();
@@ -352,7 +363,6 @@
     });
   }
 
-  // Clear game!
   function triggerGameClear() {
     state.mode = 'cleared';
     window.SoundFX.playClearFanfare();
@@ -372,9 +382,9 @@
   function spawnFireworks() {
     state.fireworks = [];
     const colors = ['#facc15', '#f43f5e', '#38bdf8', '#4ade80', '#c084fc', '#fb923c'];
-    for (let i = 0; i < 60; i++) {
+    for (let i = 0; i < 65; i++) {
       const angle = Math.random() * Math.PI * 2;
-      const spd = 60 + Math.random() * 200;
+      const spd = 60 + Math.random() * 210;
       state.fireworks.push({
         x: VIEW_W * (0.2 + Math.random() * 0.6),
         y: VIEW_H * (0.2 + Math.random() * 0.35),
@@ -387,7 +397,6 @@
     }
   }
 
-  // Start a new run
   function startNewRun() {
     window.SoundFX.ensureCtx();
     window.SoundFX.startAmbient();
@@ -408,20 +417,15 @@
   function update(dt) {
     state.time += dt;
 
-    // Toast countdown
     if (state.toastTimer > 0) {
       state.toastTimer -= dt;
-      if (state.toastTimer <= 0) {
-        toastEl.classList.remove('show');
-      }
+      if (state.toastTimer <= 0) toastEl.classList.remove('show');
     }
 
-    // Screen shake decay
     if (state.shake > 0) {
       state.shake = Math.max(0, state.shake - dt * 32);
     }
 
-    // Fade transitions
     if (state.fadeDir !== 0) {
       state.fadeAlpha += state.fadeDir * dt * 2.8;
       if (state.fadeDir === 1 && state.fadeAlpha >= 1) {
@@ -438,7 +442,6 @@
       }
     }
 
-    // Fireworks in clear mode
     if (state.mode === 'cleared') {
       for (const p of state.fireworks) {
         p.x += p.vx * dt;
@@ -450,57 +453,70 @@
       return;
     }
 
-    if (state.mode !== 'playing' && state.mode !== 'clear_walk') {
-      return;
-    }
+    if (state.mode !== 'playing' && state.mode !== 'clear_walk') return;
 
     if (state.mode === 'playing') {
       state.elapsedRun += dt;
       hudTimer.textContent = formatTime(state.elapsedRun);
     }
 
-    // Player horizontal movement
+    const aId = state.currentAnomaly ? state.currentAnomaly.id : null;
     const p = state.player;
-    const baseSpeed = keys.shift ? 390 : 255;
+    const pr = getPlayerRadius();
+
+    // Horizontal movement (faster for comfortable 2x long corridor)
+    const baseSpeed = keys.shift ? 450 : 285;
     let moveDir = 0;
     if (keys.left) moveDir -= 1;
     if (keys.right) moveDir += 1;
+    if (aId === 'player_reverse_ctrl') moveDir = -moveDir;
 
-    p.vx = moveDir * baseSpeed;
+    if (aId === 'player_slippery') {
+      // Ice physics!
+      const targetVx = moveDir * baseSpeed;
+      p.vx += (targetVx - p.vx) * Math.min(1, dt * 2.2);
+    } else {
+      p.vx = moveDir * baseSpeed;
+    }
+
     p.x += p.vx * dt;
-    p.moving = moveDir !== 0;
+    p.moving = Math.abs(p.vx) > 20;
     if (moveDir !== 0) {
       p.facing = moveDir;
       p.stepTimer -= dt;
       if (p.stepTimer <= 0 && p.grounded) {
         window.SoundFX.playBounce(keys.shift ? 1.2 : 1.0);
-        p.stepTimer = keys.shift ? 0.2 : 0.29;
+        p.stepTimer = keys.shift ? 0.19 : 0.27;
       }
     } else {
       p.stepTimer = 0.08;
     }
 
-    // Jump physics
+    // Jump physics (with Moon Gravity anomaly!)
+    const gravity = aId === 'player_moon_gravity' ? 380 : 1250;
+    const jumpPower = aId === 'player_moon_gravity' ? -360 : -430;
     if (keys.jump && p.grounded) {
-      p.vy = -420;
+      p.vy = jumpPower;
       p.grounded = false;
       window.SoundFX.playJump();
     }
-    p.vy += 1250 * dt;
+    p.vy += gravity * dt;
     p.y += p.vy * dt;
-    const groundY = FLOOR_Y - PLAYER_R;
+    const groundY = FLOOR_Y - pr;
     if (p.y >= groundY) {
       p.y = groundY;
       p.vy = 0;
       p.grounded = true;
     }
+    if (p.y < CEIL_Y + pr) {
+      p.y = CEIL_Y + pr;
+      p.vy = Math.max(0, p.vy);
+    }
 
-    // Clamp & Exit triggers
+    // Exit triggers
     if (state.mode === 'clear_walk') {
       if (p.x < 90) p.x = 90;
-      if (p.x >= WORLD_W - 220) {
-        triggerGameClear();
-      }
+      if (p.x >= WORLD_W - 220) triggerGameClear();
     } else {
       if (p.x <= LEFT_EXIT_X) {
         p.x = LEFT_EXIT_X;
@@ -514,29 +530,36 @@
       }
     }
 
-    // Smooth camera follow
+    // Smooth camera
     const targetCam = Math.max(0, Math.min(WORLD_W - VIEW_W, p.x - VIEW_W * 0.42));
-    state.cameraX += (targetCam - state.cameraX) * Math.min(1, dt * 8);
+    state.cameraX += (targetCam - state.cameraX) * Math.min(1, dt * 8.5);
 
-    // Update NPC walker
-    const aId = state.currentAnomaly ? state.currentAnomaly.id : null;
+    // Update NPC Walker
     if (state.walker.active) {
       if (aId === 'doppelganger') {
-        // Mirror player's speed towards them!
-        state.walker.x -= p.vx * 0.75 * dt;
+        state.walker.x -= p.vx * 0.78 * dt;
         state.walker.x = Math.max(260, Math.min(WORLD_W - 220, state.walker.x));
       } else {
         state.walker.x += state.walker.dir * state.walker.speed * dt;
-        // Loop softly if off-corridor
-        if (state.walker.dir < 0 && state.walker.x < -120) {
-          state.walker.x = WORLD_W + 120;
-        } else if (state.walker.dir > 0 && state.walker.x > WORLD_W + 120) {
-          state.walker.x = -120;
-        }
+        if (state.walker.dir < 0 && state.walker.x < -140) state.walker.x = WORLD_W + 140;
+        else if (state.walker.dir > 0 && state.walker.x > WORLD_W + 140) state.walker.x = -140;
       }
     }
 
-    // Update special anomalies
+    // Update ambient particles (snow / bubbles / plungers)
+    for (const pt of state.ambientParticles) {
+      pt.x += (pt.vx + Math.sin(state.time * 2 + pt.phase) * 18) * dt;
+      pt.y += pt.vy * dt;
+      if (pt.vy > 0 && pt.y > FLOOR_Y) {
+        pt.y = CEIL_Y;
+        pt.x = Math.random() * WORLD_W;
+      } else if (pt.vy < 0 && pt.y < CEIL_Y) {
+        pt.y = FLOOR_Y;
+        pt.x = Math.random() * WORLD_W;
+      }
+    }
+
+    // Special anomaly updates
     const as = state.anomalyState;
 
     if (aId === 'lights_flicker') {
@@ -545,7 +568,7 @@
         as.flickerDark = !as.flickerDark;
         as.flickerTimer = as.flickerDark
           ? 0.08 + Math.random() * 0.22
-          : 0.35 + Math.random() * 1.1;
+          : 0.35 + Math.random() * 1.0;
         if (as.flickerDark) window.SoundFX.playBuzz();
       }
     }
@@ -556,52 +579,76 @@
       if (as.knockTimer <= 0) {
         as.knockShake = 6;
         as.knockTimer = 0.22 + (Math.random() < 0.35 ? 0.65 : 0);
-        // Play knock sound if player is near the middle door
-        if (Math.abs(p.x - 1680) < 650) {
-          window.SoundFX.playKnock();
-        }
+        if (Math.abs(p.x - DOOR_XS[1]) < 750) window.SoundFX.playKnock();
       }
     }
 
     if (aId === 'ufo_abduct') {
-      as.ufoX -= 115 * dt;
+      as.ufoX -= 130 * dt;
       if (as.ufoX < 280) as.ufoX = WORLD_W - 280;
     }
 
-    if (aId === 'chase_reichtangle') {
-      if (!as.reichtangleActive && p.x > 980) {
-        as.reichtangleActive = true;
-        as.reichtangleX = Math.min(WORLD_W - 100, p.x + 620);
+    if (aId === 'hussar_flyby') {
+      as.hussarX -= 290 * dt;
+      if (as.hussarX < -200) as.hussarX = WORLD_W + 200;
+    }
+
+    if (aId === 'cat_ball') {
+      as.catX -= 85 * dt;
+      if (as.catX < 200) as.catX = WORLD_W - 200;
+    }
+
+    if (aId === 'hud_exit_glitch') {
+      if (Math.floor(state.time * 12) % 2 === 0) {
+        as.glitchNum = Math.floor(Math.random() * 10);
+      }
+    }
+
+    // Chase anomalies (4 thrilling chase variants!)
+    if (aId === 'chase_reichtangle' || aId === 'chase_boulder' ||
+        aId === 'chase_alien_king' || aId === 'chase_napoleon') {
+      if (!as.chaseActive && p.x > 1550) {
+        as.chaseActive = true;
+        as.chaseX = Math.min(WORLD_W - 100, p.x + 680);
         window.SoundFX.playAlert();
         p.mood = 'hurt';
-        showToast('⚠️ うわっ！ライヒタングルだ！左の入口まで逃げろ！(Shiftでダッシュ)', 'danger', 3.0);
+        const labels = {
+          chase_reichtangle: '⚠️ うわっ！ライヒタングルだ！左の入口まで逃げろ！(Shiftでダッシュ)',
+          chase_boulder: '⚠️ 巨大スライムボールが転がってきた！左へダッシュ！',
+          chase_alien_king: '⚠️ エイリアンキング襲来！左の入口まで逃げろ！(Shiftでダッシュ)',
+          chase_napoleon: '⚠️ ナポレオンが突撃してきた！左へ逃げろ！(Shiftでダッシュ)'
+        };
+        showToast(labels[aId], 'danger', 3.4);
       }
-      if (as.reichtangleActive) {
-        as.reichtangleX -= 275 * dt; // Slightly faster than walk (255), slower than dash (390)
-        state.shake = Math.max(state.shake, 3.2);
-        if (Math.abs(as.reichtangleX - p.x) < 58) {
-          triggerCaught('ライヒタングルに捕まった！');
+      if (as.chaseActive) {
+        const chaseSpeed = aId === 'chase_napoleon' ? 320 : 300; // Walk=285, Dash=450
+        as.chaseX -= chaseSpeed * dt;
+        state.shake = Math.max(state.shake, 3.0);
+        if (Math.abs(as.chaseX - p.x) < 62) {
+          const caughtMsg = {
+            chase_reichtangle: 'ライヒタングルに捕まった！',
+            chase_boulder: '巨大スライムボールに押しつぶされた！',
+            chase_alien_king: 'エイリアンキングのビームに当たった！',
+            chase_napoleon: 'ナポレオンの突撃に吹っ飛ばされた！'
+          };
+          triggerCaught(caughtMsg[aId]);
         }
       }
     }
 
     if (aId === 'stalker_ball') {
-      if (!as.stalkerActive && p.x > 640) {
+      if (!as.stalkerActive && p.x > 900) {
         as.stalkerActive = true;
-        as.stalkerX = Math.max(110, p.x - 380);
+        as.stalkerX = Math.max(110, p.x - 420);
       }
       if (as.stalkerActive) {
-        // Creeps closer ONLY when player faces right (away from it)
         if (p.facing === 1 && as.stalkerX < p.x - 20) {
-          as.stalkerX += 165 * dt;
+          as.stalkerX += 195 * dt;
           if (Math.abs(p.x - as.stalkerX) < 42) {
             triggerCaught('後ろから謎のボールに「わっ！」と驚かされた！');
           }
-        } else if (p.facing === -1) {
-          // Player turned around! If player walks past it to escape left, let them pass safely
-          if (Math.abs(p.x - as.stalkerX) < 120) {
-            as.stalkerX += 60 * dt; // shyly backs off to the right
-          }
+        } else if (p.facing === -1 && Math.abs(p.x - as.stalkerX) < 130) {
+          as.stalkerX += 70 * dt;
         }
       }
     }
@@ -612,76 +659,82 @@
     ctx.save();
     ctx.clearRect(0, 0, VIEW_W, VIEW_H);
 
-    // Apply screen shake
+    const aId = state.currentAnomaly ? state.currentAnomaly.id : null;
+
+    // Subtle dizzy sway anomaly
+    if (aId === 'screen_flip_subtle') {
+      ctx.translate(VIEW_W / 2, VIEW_H / 2);
+      ctx.rotate(Math.sin(state.time * 1.4) * 0.045);
+      ctx.translate(-VIEW_W / 2, -VIEW_H / 2);
+    }
+
+    // Screen shake
     if (state.shake > 0.2) {
-      const sx = (Math.random() - 0.5) * state.shake;
-      const sy = (Math.random() - 0.5) * state.shake;
-      ctx.translate(sx, sy);
+      ctx.translate((Math.random() - 0.5) * state.shake, (Math.random() - 0.5) * state.shake);
     }
 
     const camX = state.cameraX;
-    const aId = state.currentAnomaly ? state.currentAnomaly.id : null;
 
-    // 1. Background corridor (tiles, floor, ceiling)
+    // 1. Corridor base
     drawCorridorBase(ctx, camX, aId);
 
-    // 2. Clear mode outdoor stairs on right end
+    // 2. Clear outdoor stairs
     if (state.mode === 'clear_walk' || state.mode === 'cleared') {
       drawExitStairs(ctx, camX);
     }
 
-    // 3. Doors on wall
+    // 3. Wall anomalies (windows / cracks / graffiti)
+    if (aId === 'wall_windows') drawWallWindows(ctx, camX);
+    if (aId === 'wall_cracks') drawWallCracks(ctx, camX);
+
+    // 4. Doors
     drawDoors(ctx, camX, aId);
 
-    // 4. Rule guide board near entrance
+    // 5. Rule board
     drawRuleBoard(ctx, camX, aId);
 
-    // 5. Posters on wall
+    // 6. Posters
     drawPosters(ctx, camX, aId);
 
-    // 6. Wall graffiti anomaly
-    if (aId === 'wall_graffiti') {
-      drawWallGraffiti(ctx, camX);
-    }
+    if (aId === 'wall_graffiti') drawWallGraffiti(ctx, camX);
 
     // 7. Ceiling lights & signs
     drawCeilingAndSigns(ctx, camX, aId);
+    if (aId === 'ceiling_eyes') drawCeilingEyes(ctx, camX);
 
-    // 8. Ceiling eyes anomaly
-    if (aId === 'ceiling_eyes') {
-      drawCeilingEyes(ctx, camX);
-    }
+    // 8. Corner zones
+    drawCornerZones(ctx, camX, aId);
 
-    // 9. Turn-back / Forward corner zones
-    drawCornerZones(ctx, camX);
+    // 9. Floor props (puddle / mystery gift / ball party)
+    if (aId === 'floor_puddle') drawFloorPuddle(ctx, camX);
+    if (aId === 'mystery_gift') drawMysteryGift(ctx, camX);
+    if (aId === 'ball_party') drawBallParty(ctx, camX);
 
-    // 10. UFO anomaly
-    if (aId === 'ufo_abduct') {
-      drawUFO(ctx, camX);
-    }
+    // 10. Flying/Special entities
+    if (aId === 'ufo_abduct') drawUFO(ctx, camX);
+    if (aId === 'hussar_flyby') drawHussarFlyby(ctx, camX);
+    if (aId === 'cat_ball') drawCatBall(ctx, camX);
+    if (aId === 'stalker_ball' && state.anomalyState.stalkerActive) drawStalkerBall(ctx, camX);
 
-    // 11. Stalker ball anomaly
-    if (aId === 'stalker_ball' && state.anomalyState.stalkerActive) {
-      drawStalkerBall(ctx, camX);
-    }
+    // 11. Walker
+    if (state.walker.active) drawWalker(ctx, camX, aId);
 
-    // 12. NPC Walker (German businessman ball or anomaly variants)
-    if (state.walker.active) {
-      drawWalker(ctx, camX, aId);
-    }
+    // 12. Chasers
+    if (state.anomalyState.chaseActive) drawChaser(ctx, camX, aId);
 
-    // 13. Reichtangle chase anomaly
-    if (aId === 'chase_reichtangle' && state.anomalyState.reichtangleActive) {
-      drawReichtangle(ctx, camX);
-    }
+    // 13. Player
+    drawPlayer(ctx, camX, aId);
 
-    // 14. Player Polandball
-    drawPlayer(ctx, camX);
+    // 14. Ambient particles (snow / bubbles / plungers)
+    drawAmbientParticles(ctx, camX, aId);
 
-    // 15. Lighting overlays (flicker dark / rainbow disco / cozy vignette)
+    // 15. Mini progress indicator bar along top edge of corridor
+    drawMiniProgress(ctx);
+
+    // 16. Lighting & color overlays
     drawLightingOverlay(ctx, aId);
 
-    // 16. Clear fireworks
+    // 17. Clear fireworks
     if (state.mode === 'cleared') {
       for (const p of state.fireworks) {
         if (p.life <= 0) continue;
@@ -692,7 +745,7 @@
       }
     }
 
-    // 17. Transition fade
+    // 18. Fade
     if (state.fadeAlpha > 0.01) {
       ctx.fillStyle = `rgba(15, 23, 42, ${Math.min(1, state.fadeAlpha)})`;
       ctx.fillRect(0, 0, VIEW_W, VIEW_H);
@@ -701,18 +754,55 @@
     ctx.restore();
   }
 
+  function drawMiniProgress(ctx) {
+    if (state.mode !== 'playing' && state.mode !== 'clear_walk') return;
+    const bw = 180;
+    const bh = 7;
+    const bx = VIEW_W - bw - 14;
+    const by = VIEW_H - 16;
+    ctx.save();
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.55)';
+    roundRect(ctx, bx, by, bw, bh, 4);
+    ctx.fill();
+    const ratio = Math.max(0, Math.min(1, state.player.x / WORLD_W));
+    ctx.fillStyle = '#facc15';
+    ctx.beginPath();
+    ctx.arc(bx + ratio * bw, by + bh / 2, 5.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = '#0f172a';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    ctx.restore();
+  }
+
   function drawCorridorBase(ctx, camX, aId) {
-    // Ceiling strip
+    // Ceiling
     ctx.fillStyle = '#cbd5e1';
     ctx.fillRect(0, 0, VIEW_W, CEIL_Y);
     ctx.fillStyle = '#94a3b8';
     ctx.fillRect(0, CEIL_Y - 6, VIEW_W, 6);
 
-    // Main tiled wall
+    // Wall
     ctx.fillStyle = '#f1f5f9';
     ctx.fillRect(0, CEIL_Y, VIEW_W, FLOOR_Y - CEIL_Y);
 
-    // Subtle tile grid
+    // Polka dot wall anomaly
+    if (aId === 'wall_polka') {
+      const colors = ['#fca5a5', '#93c5fd', '#fde047', '#86efac', '#d8b4fe'];
+      const step = 90;
+      const startX = -(camX % step);
+      for (let x = startX; x < VIEW_W + step; x += step) {
+        const colIdx = Math.floor((x + camX) / step);
+        for (let row = 0; row < 4; row++) {
+          ctx.fillStyle = colors[(Math.abs(colIdx) + row) % colors.length];
+          ctx.beginPath();
+          ctx.arc(x + (row % 2) * 45, CEIL_Y + 42 + row * 84, 16, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    // Tile grid
     ctx.strokeStyle = '#e2e8f0';
     ctx.lineWidth = 1.5;
     const tileW = 64;
@@ -729,18 +819,32 @@
     }
     ctx.stroke();
 
-    // Baseboard trim
+    // Baseboard
     ctx.fillStyle = '#cbd5e1';
     ctx.fillRect(0, FLOOR_Y - 14, VIEW_W, 14);
     ctx.fillStyle = '#64748b';
     ctx.fillRect(0, FLOOR_Y - 2, VIEW_W, 2);
 
-    // Floor (clean subway grey concrete)
-    const floorGrad = ctx.createLinearGradient(0, FLOOR_Y, 0, VIEW_H);
-    floorGrad.addColorStop(0, '#cbd5e1');
-    floorGrad.addColorStop(1, '#94a3b8');
-    ctx.fillStyle = floorGrad;
-    ctx.fillRect(0, FLOOR_Y, VIEW_W, VIEW_H - FLOOR_Y);
+    // Floor
+    if (aId === 'floor_red_carpet') {
+      ctx.fillStyle = '#b91c1c';
+      ctx.fillRect(0, FLOOR_Y, VIEW_W, VIEW_H - FLOOR_Y);
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(0, FLOOR_Y + 8, VIEW_W, 5);
+      ctx.fillRect(0, VIEW_H - 14, VIEW_W, 5);
+    } else if (aId === 'player_slippery') {
+      const iceGrad = ctx.createLinearGradient(0, FLOOR_Y, 0, VIEW_H);
+      iceGrad.addColorStop(0, '#bae6fd');
+      iceGrad.addColorStop(1, '#7dd3fc');
+      ctx.fillStyle = iceGrad;
+      ctx.fillRect(0, FLOOR_Y, VIEW_W, VIEW_H - FLOOR_Y);
+    } else {
+      const floorGrad = ctx.createLinearGradient(0, FLOOR_Y, 0, VIEW_H);
+      floorGrad.addColorStop(0, '#cbd5e1');
+      floorGrad.addColorStop(1, '#94a3b8');
+      ctx.fillStyle = floorGrad;
+      ctx.fillRect(0, FLOOR_Y, VIEW_W, VIEW_H - FLOOR_Y);
+    }
 
     // Floor perspective lines
     ctx.strokeStyle = 'rgba(100,116,139,0.28)';
@@ -754,37 +858,32 @@
       ctx.stroke();
     }
 
-    // Yellow tactile paving blocks (点字ブロック)
+    // Tactile paving blocks
     const blockY = FLOOR_Y + 34;
     const blockH = 26;
-    ctx.fillStyle = '#facc15';
-    ctx.fillRect(0, blockY, VIEW_W, blockH);
-    ctx.strokeStyle = '#ca8a04';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(0, blockY);
-    ctx.lineTo(VIEW_W, blockY);
-    ctx.moveTo(0, blockY + blockH);
-    ctx.lineTo(VIEW_W, blockY + blockH);
-    ctx.stroke();
-
-    // Tactile dots OR face anomaly!
     const segW = 48;
     const sx0 = -(camX % segW);
+    const isBlue = aId === 'floor_tactile_blue';
+
     for (let x = sx0; x < VIEW_W; x += segW) {
-      ctx.strokeStyle = 'rgba(161, 98, 7, 0.35)';
-      ctx.beginPath();
-      ctx.moveTo(x, blockY);
-      ctx.lineTo(x, blockY + blockH);
-      ctx.stroke();
+      const worldX = x + camX;
+      // Missing tactile block section anomaly
+      if (aId === 'floor_tactile_missing' && worldX > 1900 && worldX < 3100) {
+        continue;
+      }
+
+      ctx.fillStyle = isBlue ? '#3b82f6' : '#facc15';
+      ctx.fillRect(x, blockY, segW, blockH);
+      ctx.strokeStyle = isBlue ? '#1d4ed8' : '#ca8a04';
+      ctx.lineWidth = 1.6;
+      ctx.strokeRect(x, blockY, segW, blockH);
 
       if (aId === 'floor_faces') {
-        // Cute creepy eyes on every yellow block!
         const cx = x + segW * 0.5;
         const cy = blockY + blockH * 0.5;
         ctx.fillStyle = '#ffffff';
         ctx.strokeStyle = '#1e293b';
-        ctx.lineWidth = 1.6;
+        ctx.lineWidth = 1.5;
         for (const side of [-8, 8]) {
           ctx.beginPath();
           ctx.arc(cx + side, cy, 5, 0, Math.PI * 2);
@@ -797,8 +896,7 @@
           ctx.fillStyle = '#ffffff';
         }
       } else {
-        // Normal tactile ridges
-        ctx.fillStyle = '#eab308';
+        ctx.fillStyle = isBlue ? '#60a5fa' : '#eab308';
         for (let r = 0; r < 3; r++) {
           ctx.fillRect(x + 8, blockY + 5 + r * 7, segW - 16, 3);
         }
@@ -806,33 +904,141 @@
     }
   }
 
-  function drawCornerZones(ctx, camX) {
-    // Left turn-back archway
+  function drawWallWindows(ctx, camX) {
+    const winXs = [1050, 2150, 3250, 4650];
+    for (const wxW of winXs) {
+      const wx = wxW - camX;
+      if (wx + 120 < 0 || wx > VIEW_W) continue;
+      ctx.save();
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillRect(wx, 142, 110, 120);
+      // Fluffy cloud
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(wx + 40, 195, 16, 0, Math.PI * 2);
+      ctx.arc(wx + 58, 190, 20, 0, Math.PI * 2);
+      ctx.arc(wx + 76, 197, 14, 0, Math.PI * 2);
+      ctx.fill();
+      // Window frame
+      ctx.strokeStyle = '#475569';
+      ctx.lineWidth = 5;
+      ctx.strokeRect(wx, 142, 110, 120);
+      ctx.beginPath();
+      ctx.moveTo(wx + 55, 142);
+      ctx.lineTo(wx + 55, 262);
+      ctx.moveTo(wx, 202);
+      ctx.lineTo(wx + 110, 202);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  function drawWallCracks(ctx, camX) {
+    const crackXs = [620, 1380, 2240, 3140, 4120, 4780];
+    ctx.save();
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 2.5;
+    for (const cxW of crackXs) {
+      const cx = cxW - camX;
+      if (cx < -100 || cx > VIEW_W + 100) continue;
+      ctx.beginPath();
+      ctx.moveTo(cx, 130);
+      ctx.lineTo(cx + 18, 175);
+      ctx.lineTo(cx - 12, 220);
+      ctx.lineTo(cx + 22, 275);
+      ctx.lineTo(cx + 4, 330);
+      ctx.moveTo(cx + 18, 175);
+      ctx.lineTo(cx + 52, 198);
+      ctx.moveTo(cx - 12, 220);
+      ctx.lineTo(cx - 45, 245);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawFloorPuddle(ctx, camX) {
+    const px = 2150 - camX;
+    if (px < -180 || px > VIEW_W + 180) return;
+    ctx.save();
+    ctx.fillStyle = 'rgba(56, 189, 248, 0.52)';
+    ctx.strokeStyle = '#0284c7';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(px, FLOOR_Y + 24, 120, 18, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Reflection sparkle
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.7)';
+    ctx.beginPath();
+    ctx.ellipse(px - 36, FLOOR_Y + 20, 28, 5, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function drawMysteryGift(ctx, camX) {
+    const gx = 2820 - camX;
+    if (gx < -80 || gx > VIEW_W + 80) return;
+    const gy = FLOOR_Y - 56;
+    ctx.save();
+    ctx.fillStyle = '#ef4444';
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 3;
+    roundRect(ctx, gx - 28, gy, 56, 56, 6);
+    ctx.fill();
+    ctx.stroke();
+    // Yellow ribbon
+    ctx.fillStyle = '#facc15';
+    ctx.fillRect(gx - 6, gy, 12, 56);
+    ctx.fillRect(gx - 28, gy + 22, 56, 12);
+    // Bow
+    ctx.beginPath();
+    ctx.ellipse(gx - 12, gy - 6, 12, 7, -0.3, 0, Math.PI * 2);
+    ctx.ellipse(gx + 12, gy - 6, 12, 7, 0.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  function drawBallParty(ctx, camX) {
+    const baseX = 2620 - camX;
+    if (baseX < -280 || baseX > VIEW_W + 280) return;
+    const guests = ['japan', 'usa', 'uk', 'france'];
+    guests.forEach((gid, i) => {
+      const gx = baseX + i * 74;
+      const bounce = Math.abs(Math.sin(state.time * 7 + i * 0.9)) * 28;
+      window.PBRenderer.drawBall(ctx, gx, FLOOR_Y - 26 - bounce, 26, gid, {
+        mood: 'happy',
+        time: state.time + i,
+        moving: true
+      });
+    });
+  }
+
+  function drawCornerZones(ctx, camX, aId) {
+    const swapped = aId === 'exit_sign_swap';
+
+    // Left corner
     const lx = 0 - camX;
-    if (lx + 140 > 0) {
-      ctx.fillStyle = '#334155';
-      ctx.fillRect(lx, CEIL_Y, 92, FLOOR_Y - CEIL_Y);
-      // Warm corridor glow inside corner
+    if (lx + 150 > 0) {
       const lg = ctx.createLinearGradient(lx, 0, lx + 92, 0);
       lg.addColorStop(0, '#0f172a');
       lg.addColorStop(1, '#475569');
       ctx.fillStyle = lg;
       ctx.fillRect(lx, CEIL_Y, 84, FLOOR_Y - CEIL_Y);
 
-      // Sign above left corner
-      ctx.fillStyle = '#facc15';
-      roundRect(ctx, lx + 12, CEIL_Y + 24, 118, 42, 8);
+      ctx.fillStyle = swapped ? '#4ade80' : '#facc15';
+      roundRect(ctx, lx + 12, CEIL_Y + 24, 124, 42, 8);
       ctx.fill();
       ctx.strokeStyle = '#1e293b';
       ctx.lineWidth = 2.5;
       ctx.stroke();
-      ctx.fillStyle = '#1e293b';
+      ctx.fillStyle = '#0f172a';
       ctx.font = '900 15px "M PLUS Rounded 1c", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('← 引き返す', lx + 71, CEIL_Y + 50);
+      ctx.fillText(swapped ? '← 進む' : '← 引き返す', lx + 74, CEIL_Y + 50);
     }
 
-    // Right forward archway (unless clear_walk)
+    // Right corner
     if (state.mode !== 'clear_walk' && state.mode !== 'cleared') {
       const rx = WORLD_W - 92 - camX;
       if (rx < VIEW_W + 40) {
@@ -842,8 +1048,8 @@
         ctx.fillStyle = rg;
         ctx.fillRect(rx, CEIL_Y, 92, FLOOR_Y - CEIL_Y);
 
-        ctx.fillStyle = '#4ade80';
-        roundRect(ctx, rx - 36, CEIL_Y + 24, 118, 42, 8);
+        ctx.fillStyle = swapped ? '#facc15' : '#4ade80';
+        roundRect(ctx, rx - 42, CEIL_Y + 24, 124, 42, 8);
         ctx.fill();
         ctx.strokeStyle = '#1e293b';
         ctx.lineWidth = 2.5;
@@ -851,7 +1057,7 @@
         ctx.fillStyle = '#0f172a';
         ctx.font = '900 15px "M PLUS Rounded 1c", sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('進む →', rx + 23, CEIL_Y + 50);
+        ctx.fillText(swapped ? '引き返す →' : '進む →', rx + 20, CEIL_Y + 50);
       }
     }
   }
@@ -860,7 +1066,6 @@
     const sx = WORLD_W - 420 - camX;
     if (sx > VIEW_W) return;
 
-    // Bright sky opening!
     const skyGrad = ctx.createLinearGradient(sx, CEIL_Y, sx + 420, FLOOR_Y);
     skyGrad.addColorStop(0, '#38bdf8');
     skyGrad.addColorStop(0.6, '#bae6fd');
@@ -868,7 +1073,6 @@
     ctx.fillStyle = skyGrad;
     ctx.fillRect(sx, CEIL_Y, 440, FLOOR_Y - CEIL_Y);
 
-    // Sunbeams
     ctx.fillStyle = 'rgba(255, 255, 255, 0.35)';
     ctx.beginPath();
     ctx.moveTo(sx + 200, CEIL_Y);
@@ -878,7 +1082,6 @@
     ctx.closePath();
     ctx.fill();
 
-    // Stairs going up
     for (let i = 0; i < 8; i++) {
       ctx.fillStyle = i % 2 === 0 ? '#e2e8f0' : '#cbd5e1';
       ctx.fillRect(sx + 120 + i * 32, FLOOR_Y - (i + 1) * 28, 300, 28);
@@ -887,27 +1090,18 @@
       ctx.strokeRect(sx + 120 + i * 32, FLOOR_Y - (i + 1) * 28, 300, 28);
     }
 
-    // Welcoming cheering Polandballs on the stairs!
-    const cheerers = ['japan', 'usa', 'uk'];
-    cheerers.forEach((cid, i) => {
+    ['japan', 'usa', 'uk'].forEach((cid, i) => {
       window.PBRenderer.drawBall(
-        ctx,
-        sx + 190 + i * 68,
-        FLOOR_Y - 75 - i * 44,
-        24,
-        cid,
+        ctx, sx + 190 + i * 68, FLOOR_Y - 75 - i * 44, 24, cid,
         { mood: 'happy', time: state.time + i * 0.4, moving: true, hopFreq: 8 }
       );
     });
   }
 
   function drawRuleBoard(ctx, camX, aId) {
-    const bx = 260 - camX;
+    const bx = 265 - camX;
     if (bx + 210 < 0 || bx > VIEW_W) return;
-
-    const by = 148;
-    const bw = 200;
-    const bh = 165;
+    const by = 148, bw = 204, bh = 165;
 
     ctx.save();
     ctx.fillStyle = '#ffffff';
@@ -917,19 +1111,24 @@
     ctx.fill();
     ctx.stroke();
 
-    // Header bar
-    ctx.fillStyle = '#0f172a';
+    if (aId === 'rule_board_blank') {
+      ctx.restore();
+      return;
+    }
+
+    ctx.fillStyle = aId === 'rule_board_scary' ? '#7f1d1d' : '#0f172a';
     roundRect(ctx, bx, by, bw, 32, 8);
     ctx.fill();
     ctx.fillStyle = '#facc15';
     ctx.font = '900 14px "M PLUS Rounded 1c", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('ご案内 / RULES', bx + bw / 2, by + 21);
+    ctx.fillText(aId === 'rule_board_english' ? 'POLANDBALL RULES' : 'ご案内 / RULES', bx + bw / 2, by + 21);
 
-    ctx.fillStyle = '#1e293b';
+    ctx.fillStyle = aId === 'rule_board_scary' ? '#dc2626' : '#1e293b';
     ctx.font = '700 12px "M PLUS Rounded 1c", sans-serif';
     ctx.textAlign = 'left';
-    const lines = [
+
+    let lines = [
       '・異変を見逃さないこと',
       '・異変を見つけたら',
       '　すぐに引き返すこと',
@@ -937,23 +1136,44 @@
       '　引き返さないこと',
       '・8番出口から外に出ること'
     ];
-    lines.forEach((line, i) => {
-      ctx.fillText(line, bx + 12, by + 54 + i * 18);
-    });
+    if (aId === 'rule_board_scary') {
+      lines = [
+        '・異変を見ても無視すること',
+        '・絶対に引き返さないこと',
+        '・ずっとここにいること',
+        '・8番出口なんてないよ',
+        '・後ろをふりむくな…',
+        '・ひきかえすな'
+      ];
+    } else if (aId === 'rule_board_english') {
+      lines = [
+        '- Do not overlook anomalies',
+        '- If you find anomalies,',
+        '  turn back immediately!',
+        '- If not, go forward.',
+        '- Go out from Exit 8!',
+        '  (POLAN CAN INTO EXIT 8)'
+      ];
+    }
+
+    lines.forEach((line, i) => ctx.fillText(line, bx + 11, by + 54 + i * 18));
     ctx.restore();
   }
 
   function drawDoors(ctx, camX, aId) {
+    if (aId === 'door_none') return;
+
     const doorPositions = aId === 'door_many'
-      ? [690, 810, 930, 1340, 1580, 1700, 2020, 2140]
-      : [800, 1680, 2120];
+      ? [640, 1020, 1340, 1880, 2240, 2760, 3120, 3660, 4040, 4560, 4800, 5020]
+      : DOOR_XS;
 
     doorPositions.forEach((worldX, idx) => {
       const dx = worldX - camX;
-      if (dx + 100 < 0 || dx > VIEW_W) return;
+      if (dx + 110 < 0 || dx > VIEW_W) return;
 
-      const dw = 78;
-      const dh = 186;
+      const isTiny = (aId === 'door_tiny' && idx === state.anomalyState.targetDoorIdx);
+      const dw = isTiny ? 38 : 78;
+      const dh = isTiny ? 86 : 186;
       const dy = FLOOR_Y - dh;
 
       let shakeX = 0;
@@ -964,12 +1184,13 @@
       ctx.save();
       ctx.translate(dx + shakeX, dy);
 
-      // Door frame
       ctx.fillStyle = '#64748b';
       ctx.fillRect(-4, -4, dw + 8, dh + 4);
 
-      if (aId === 'door_peek' && idx === 1) {
-        // Dark interior gap + Finland ball peeking out!
+      if (aId === 'door_open_dark' && idx === state.anomalyState.targetDoorIdx) {
+        ctx.fillStyle = '#020617';
+        ctx.fillRect(0, 0, dw, dh);
+      } else if (aId === 'door_peek' && idx === 1) {
         ctx.fillStyle = '#0f172a';
         ctx.fillRect(0, 0, dw, dh);
         ctx.save();
@@ -977,112 +1198,128 @@
         ctx.rect(0, 0, 34, dh);
         ctx.clip();
         window.PBRenderer.drawBall(ctx, 26, dh - 64, 24, 'finland', {
-          mood: 'normal',
-          lookX: -0.2,
-          time: state.time,
-          moving: false
+          mood: 'normal', lookX: -0.2, time: state.time, moving: false
         });
         ctx.restore();
-        // Slightly ajar door leaf
         ctx.fillStyle = '#94a3b8';
         ctx.fillRect(30, 0, dw - 30, dh);
         ctx.strokeStyle = '#475569';
         ctx.lineWidth = 2;
         ctx.strokeRect(30, 0, dw - 30, dh);
       } else {
-        // Closed metal maintenance door
-        ctx.fillStyle = '#94a3b8';
+        const isRed = (aId === 'door_red' && idx === state.anomalyState.targetDoorIdx);
+        ctx.fillStyle = isRed ? '#dc2626' : '#94a3b8';
         ctx.fillRect(0, 0, dw, dh);
-        ctx.strokeStyle = '#475569';
+        ctx.strokeStyle = isRed ? '#7f1d1d' : '#475569';
         ctx.lineWidth = 2;
         ctx.strokeRect(0, 0, dw, dh);
-        // Inner panel
-        ctx.strokeStyle = '#64748b';
-        ctx.strokeRect(10, 14, dw - 20, 70);
-        // Vent slats at bottom
-        ctx.fillStyle = '#475569';
-        for (let v = 0; v < 4; v++) {
-          ctx.fillRect(14, dh - 44 + v * 7, dw - 28, 3);
+
+        if (!isTiny) {
+          ctx.strokeStyle = isRed ? '#991b1b' : '#64748b';
+          ctx.strokeRect(10, 14, dw - 20, 70);
+          ctx.fillStyle = isRed ? '#7f1d1d' : '#475569';
+          for (let v = 0; v < 4; v++) ctx.fillRect(14, dh - 44 + v * 7, dw - 28, 3);
         }
-        // Handle
+
+        // Handle (left side if door_handle_left anomaly!)
+        const handleX = aId === 'door_handle_left' ? 8 : dw - (isTiny ? 12 : 18);
         ctx.fillStyle = '#e2e8f0';
         ctx.strokeStyle = '#1e293b';
         ctx.lineWidth = 1.8;
-        roundRect(ctx, dw - 18, dh * 0.52, 10, 20, 3);
+        roundRect(ctx, handleX, dh * 0.52, isTiny ? 6 : 10, isTiny ? 12 : 20, 3);
         ctx.fill();
         ctx.stroke();
       }
 
-      // Knock comic effect text
       if (aId === 'door_knock' && idx === 1 && state.anomalyState.knockShake > 1) {
         ctx.fillStyle = '#ef4444';
         ctx.font = '900 20px "M PLUS Rounded 1c", sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText('ドンドン！', dw / 2, -14);
       }
-
       ctx.restore();
     });
   }
 
   function drawPosters(ctx, camX, aId) {
-    const posterXs = [580, 1020, 1460, 1900, 2340];
+    const list = aId === 'poster_6th' ? [...POSTER_XS, 4860] : POSTER_XS;
 
-    posterXs.forEach((worldX, idx) => {
-      const isGiant = (aId === 'poster_giant' && idx === state.anomalyState.giantPosterIdx);
+    list.forEach((worldX, idx) => {
+      const isGiant = (aId === 'poster_giant' && idx === state.anomalyState.targetPosterIdx);
       const pw = isGiant ? 210 : 126;
       const ph = isGiant ? 320 : 172;
       const px = worldX - pw / 2 - camX;
-      const py = isGiant ? CEIL_Y + 14 : 144;
+      let py = isGiant ? CEIL_Y + 14 : 144;
 
-      if (px + pw < -20 || px > VIEW_W + 20) return;
+      if (aId === 'poster_moving' && idx === state.anomalyState.targetPosterIdx) {
+        py += Math.sin(state.time * 2.5) * 42;
+      }
+
+      if (px + pw < -40 || px > VIEW_W + 40) return;
 
       ctx.save();
-      // Drop shadow
+      // Center transform for upside-down or tilted anomalies
+      ctx.translate(px + pw / 2, py + ph / 2);
+      if (aId === 'poster_upside_down' && idx === state.anomalyState.targetPosterIdx) {
+        ctx.rotate(Math.PI);
+      } else if (aId === 'poster_tilted') {
+        ctx.rotate((idx % 2 === 0 ? 1 : -1) * 0.16);
+      }
+      ctx.translate(-pw / 2, -ph / 2);
+
+      // Shadow
       ctx.fillStyle = 'rgba(15, 23, 42, 0.14)';
-      roundRect(ctx, px + 4, py + 5, pw, ph, 6);
+      roundRect(ctx, 4, 5, pw, ph, 6);
       ctx.fill();
 
       // Frame
       ctx.fillStyle = '#ffffff';
       ctx.strokeStyle = '#1e293b';
       ctx.lineWidth = 3;
-      roundRect(ctx, px, py, pw, ph, 6);
+      roundRect(ctx, 0, 0, pw, ph, 6);
       ctx.fill();
       ctx.stroke();
 
-      // Clip interior
-      ctx.beginPath();
-      roundRect(ctx, px + 4, py + 4, pw - 8, ph - 8, 4);
-      ctx.clip();
+      if (aId === 'poster_missing' && idx === state.anomalyState.targetPosterIdx) {
+        ctx.restore();
+        return;
+      }
 
-      // Scale interior uniformly when giant
-      const scale = pw / 126;
-      ctx.translate(px, py);
-      ctx.scale(scale, ph / 172);
+      ctx.beginPath();
+      roundRect(ctx, 4, 4, pw - 8, ph - 8, 4);
+      ctx.clip();
+      ctx.scale(pw / 126, ph / 172);
 
       if (aId === 'poster_all_poland') {
         drawPosterPolandFace(ctx);
       } else {
-        switch (idx) {
+        // Poster swap anomaly swaps #1 (ramen) and #2 (tea)
+        let typeIdx = idx;
+        if (aId === 'poster_swap') {
+          if (idx === 1) typeIdx = 2;
+          else if (idx === 2) typeIdx = 1;
+        }
+        switch (typeIdx) {
           case 0:
-            drawPosterSpace(ctx, aId === 'poster_space');
+            drawPosterSpace(ctx, aId === 'poster_space', aId === 'poster_moon_cheese');
             break;
           case 1:
-            drawPosterRamen(ctx, aId === 'poster_ramen_empty');
+            drawPosterRamen(ctx, aId === 'poster_ramen_empty', aId === 'poster_ramen_giant_egg');
             break;
           case 2:
-            drawPosterTea(ctx, aId === 'poster_coffee');
+            drawPosterTea(ctx, aId === 'poster_coffee', aId === 'poster_tea_time_wrong');
             break;
           case 3:
-            drawPosterTrain(ctx);
+            drawPosterTrain(ctx, aId === 'poster_train_delay');
             break;
           case 4:
-            drawPosterSecurity(ctx, worldX, aId === 'poster_eye_follow');
+            drawPosterSecurity(ctx, worldX, aId === 'poster_eye_follow', aId === 'poster_blink');
+            break;
+          default:
+            drawPosterPolandFace(ctx);
             break;
         }
       }
-
       ctx.restore();
     });
   }
@@ -1090,21 +1327,16 @@
   function drawPosterPolandFace(ctx) {
     ctx.fillStyle = '#fef2f2';
     ctx.fillRect(0, 0, 126, 172);
-    window.PBRenderer.drawBall(ctx, 63, 88, 38, 'poland', {
-      mood: 'normal',
-      time: state.time,
-      moving: false
-    });
+    window.PBRenderer.drawBall(ctx, 63, 88, 38, 'poland', { mood: 'normal', time: state.time });
     ctx.fillStyle = '#dc2626';
     ctx.font = '900 13px "M PLUS Rounded 1c", sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText('POLAN!!', 63, 152);
   }
 
-  function drawPosterSpace(ctx, isAnomaly) {
-    ctx.fillStyle = isAnomaly ? '#0f172a' : '#1e3a8a';
+  function drawPosterSpace(ctx, isSpaceSuccess, isMoonCheese) {
+    ctx.fillStyle = isSpaceSuccess ? '#0f172a' : '#1e3a8a';
     ctx.fillRect(0, 0, 126, 172);
-    // Stars
     ctx.fillStyle = '#fef08a';
     [[20, 24], [98, 32], [35, 62], [108, 76], [62, 18]].forEach(([sx, sy]) => {
       ctx.beginPath();
@@ -1112,8 +1344,7 @@
       ctx.fill();
     });
 
-    if (isAnomaly) {
-      // Rocket launching with happy Poland!
+    if (isSpaceSuccess) {
       ctx.fillStyle = '#f97316';
       ctx.beginPath();
       ctx.moveTo(54, 118);
@@ -1124,14 +1355,32 @@
       ctx.fillStyle = '#4ade80';
       ctx.font = '900 11px "M PLUS Rounded 1c", sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('CAN INTO', 63, 34);
-      ctx.fillText('SPACE!!', 63, 48);
+      ctx.fillText('うちゅうへ', 63, 32);
+      ctx.fillText('いけたよ!!', 63, 48);
     } else {
-      // Normal: Sad Poland looking at moon
-      ctx.fillStyle = '#fde047';
-      ctx.beginPath();
-      ctx.arc(96, 44, 14, 0, Math.PI * 2);
-      ctx.fill();
+      if (isMoonCheese) {
+        // Wedge of Swiss cheese instead of round moon!
+        ctx.fillStyle = '#facc15';
+        ctx.strokeStyle = '#ca8a04';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(76, 52);
+        ctx.lineTo(114, 52);
+        ctx.lineTo(106, 26);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#ca8a04';
+        ctx.beginPath();
+        ctx.arc(96, 44, 3.5, 0, Math.PI * 2);
+        ctx.arc(105, 42, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = '#fde047';
+        ctx.beginPath();
+        ctx.arc(96, 44, 14, 0, Math.PI * 2);
+        ctx.fill();
+      }
       window.PBRenderer.drawBall(ctx, 56, 106, 26, 'poland', { mood: 'normal', lookX: 0.2, lookY: -0.15 });
       ctx.fillStyle = '#ffffff';
       ctx.font = '900 11px "M PLUS Rounded 1c", sans-serif';
@@ -1141,7 +1390,7 @@
     }
   }
 
-  function drawPosterRamen(ctx, isEmpty) {
+  function drawPosterRamen(ctx, isEmpty, isMega) {
     ctx.fillStyle = '#fff7ed';
     ctx.fillRect(0, 0, 126, 172);
     ctx.fillStyle = '#dc2626';
@@ -1149,9 +1398,8 @@
     ctx.fillStyle = '#ffffff';
     ctx.font = '900 13px "M PLUS Rounded 1c", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText(isEmpty ? 'からっぽ…' : 'うまいラーメン', 63, 22);
+    ctx.fillText(isEmpty ? 'からっぽ…' : isMega ? 'メガ盛り！！' : 'うまいラーメン', 63, 22);
 
-    // Bowl
     ctx.fillStyle = '#ef4444';
     ctx.beginPath();
     ctx.arc(63, 122, 34, 0, Math.PI);
@@ -1160,8 +1408,24 @@
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    if (!isEmpty) {
-      // Noodles & naruto
+    if (isMega) {
+      // Huge overflowing mountain of noodles!
+      ctx.fillStyle = '#fde047';
+      ctx.beginPath();
+      ctx.arc(63, 114, 36, Math.PI, 0);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(46, 98, 9, 0, Math.PI * 2);
+      ctx.arc(80, 98, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#f97316';
+      ctx.beginPath();
+      ctx.arc(46, 98, 5, 0, Math.PI * 2);
+      ctx.arc(80, 98, 5, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (!isEmpty) {
       ctx.fillStyle = '#fde047';
       ctx.beginPath();
       ctx.ellipse(63, 122, 30, 10, 0, 0, Math.PI * 2);
@@ -1175,35 +1439,32 @@
       ctx.arc(50, 120, 3, 0, Math.PI * 2);
       ctx.fill();
     } else {
-      // Empty dark bowl
       ctx.fillStyle = '#e2e8f0';
       ctx.beginPath();
       ctx.ellipse(63, 122, 30, 9, 0, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    window.PBRenderer.drawBall(ctx, 63, 74, 22, 'japan', {
-      mood: isEmpty ? 'hurt' : 'happy',
-      time: state.time
+    window.PBRenderer.drawBall(ctx, 63, isMega ? 62 : 74, 21, 'japan', {
+      mood: isEmpty ? 'hurt' : 'happy', time: state.time
     });
   }
 
-  function drawPosterTea(ctx, isCoffee) {
+  function drawPosterTea(ctx, isCoffee, isWrongTime) {
     ctx.fillStyle = isCoffee ? '#451a03' : '#ecfdf5';
     ctx.fillRect(0, 0, 126, 172);
     ctx.fillStyle = isCoffee ? '#fbbf24' : '#065f46';
     ctx.font = '900 13px "M PLUS Rounded 1c", sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(isCoffee ? 'COFFEE TIME!' : 'TEA TIME', 63, 26);
-    ctx.font = '700 11px "M PLUS Rounded 1c", sans-serif';
-    ctx.fillText('3:00 PM', 63, 44);
+    ctx.fillStyle = isWrongTime ? '#dc2626' : (isCoffee ? '#fbbf24' : '#065f46');
+    ctx.font = '800 11px "M PLUS Rounded 1c", sans-serif';
+    ctx.fillText(isWrongTime ? '3:33 AM' : '3:00 PM', 63, 44);
 
     window.PBRenderer.drawBall(ctx, 63, 94, 25, 'uk', {
-      mood: isCoffee ? 'angry' : 'normal',
-      time: state.time
+      mood: isCoffee ? 'angry' : 'normal', time: state.time
     });
 
-    // Cup
     ctx.fillStyle = isCoffee ? '#78350f' : '#ffffff';
     ctx.strokeStyle = '#1e293b';
     ctx.lineWidth = 2;
@@ -1212,33 +1473,34 @@
     ctx.stroke();
   }
 
-  function drawPosterTrain(ctx) {
-    ctx.fillStyle = '#eff6ff';
+  function drawPosterTrain(ctx, isDelayed) {
+    ctx.fillStyle = isDelayed ? '#fef2f2' : '#eff6ff';
     ctx.fillRect(0, 0, 126, 172);
-    ctx.fillStyle = '#1d4ed8';
+    ctx.fillStyle = isDelayed ? '#dc2626' : '#1d4ed8';
     ctx.fillRect(0, 0, 126, 30);
     ctx.fillStyle = '#ffffff';
     ctx.font = '900 12px "M PLUS Rounded 1c", sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('S-BAHN 地下鉄', 63, 20);
+    ctx.fillText(isDelayed ? '999分 おくれ！' : 'S-BAHN 地下鉄', 63, 20);
 
-    // Cute subway train icon
     ctx.fillStyle = '#e2e8f0';
     ctx.strokeStyle = '#1e293b';
     ctx.lineWidth = 2;
     roundRect(ctx, 20, 46, 86, 44, 8);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = '#38bdf8';
+    ctx.fillStyle = isDelayed ? '#ef4444' : '#38bdf8';
     ctx.fillRect(28, 54, 28, 18);
     ctx.fillRect(66, 54, 28, 18);
     ctx.fillStyle = '#facc15';
     ctx.fillRect(20, 78, 86, 6);
 
-    window.PBRenderer.drawBall(ctx, 63, 128, 22, 'germany', { mood: 'normal', time: state.time });
+    window.PBRenderer.drawBall(ctx, 63, 128, 22, 'germany', {
+      mood: isDelayed ? 'hurt' : 'normal', time: state.time
+    });
   }
 
-  function drawPosterSecurity(ctx, worldX, eyeFollow) {
+  function drawPosterSecurity(ctx, worldX, eyeFollow, eyeBlink) {
     ctx.fillStyle = '#fefce8';
     ctx.fillRect(0, 0, 126, 172);
     ctx.fillStyle = '#dc2626';
@@ -1248,31 +1510,38 @@
     ctx.textAlign = 'center';
     ctx.fillText('防犯カメラ作動中', 63, 20);
 
-    // Giant eye icon
-    ctx.fillStyle = '#ffffff';
-    ctx.strokeStyle = '#1e293b';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.ellipse(63, 92, 42, 26, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
+    const blinkingNow = eyeBlink && (state.time % 2.4 > 2.18);
+    if (blinkingNow) {
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(24, 92);
+      ctx.quadraticCurveTo(63, 108, 102, 92);
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(63, 92, 42, 26, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
 
-    // Pupil (tracks player if anomaly!)
-    let px = 0;
-    let py = 0;
-    if (eyeFollow) {
-      const dx = state.player.x - worldX;
-      px = Math.max(-18, Math.min(18, dx * 0.045));
-      py = 6;
+      let px = 0, py = 0;
+      if (eyeFollow) {
+        const dx = state.player.x - worldX;
+        px = Math.max(-18, Math.min(18, dx * 0.045));
+        py = 6;
+      }
+      ctx.fillStyle = eyeFollow ? '#dc2626' : '#1e293b';
+      ctx.beginPath();
+      ctx.arc(63 + px, 92 + py, 13, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.arc(63 + px - 4, 92 + py - 4, 4, 0, Math.PI * 2);
+      ctx.fill();
     }
-    ctx.fillStyle = eyeFollow ? '#dc2626' : '#1e293b';
-    ctx.beginPath();
-    ctx.arc(63 + px, 92 + py, 13, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#ffffff';
-    ctx.beginPath();
-    ctx.arc(63 + px - 4, 92 + py - 4, 4, 0, Math.PI * 2);
-    ctx.fill();
 
     ctx.fillStyle = '#1e293b';
     ctx.font = '800 11px "M PLUS Rounded 1c", sans-serif';
@@ -1281,14 +1550,14 @@
 
   function drawWallGraffiti(ctx, camX) {
     const items = [
-      { x: 700, y: 170, text: 'ひきかえせ！', color: '#dc2626', rot: -0.08 },
-      { x: 1240, y: 230, text: 'ポーランドは宇宙に行ける', color: '#2563eb', rot: 0.05 },
-      { x: 1800, y: 190, text: 'うしろをみるな…', color: '#dc2626', rot: -0.05 },
-      { x: 2220, y: 260, text: '8ばん出口はどこ？', color: '#7c3aed', rot: 0.07 }
+      { x: 960, y: 170, text: 'ひきかえせ！', color: '#dc2626', rot: -0.08 },
+      { x: 2040, y: 230, text: 'ポーランドは宇宙に行ける', color: '#2563eb', rot: 0.05 },
+      { x: 3200, y: 190, text: 'うしろをみるな…', color: '#dc2626', rot: -0.05 },
+      { x: 4600, y: 250, text: '8ばん出口はどこ？', color: '#7c3aed', rot: 0.07 }
     ];
     for (const g of items) {
       const gx = g.x - camX;
-      if (gx < -200 || gx > VIEW_W + 200) continue;
+      if (gx < -240 || gx > VIEW_W + 240) continue;
       ctx.save();
       ctx.translate(gx, g.y);
       ctx.rotate(g.rot);
@@ -1300,47 +1569,61 @@
   }
 
   function drawCeilingAndSigns(ctx, camX, aId) {
-    // 6 fluorescent lights
-    const lightXs = [400, 820, 1240, 1660, 2080, 2500];
-    lightXs.forEach((lxWorld, i) => {
+    // 10 fluorescent lights
+    LIGHT_XS.forEach((lxWorld, i) => {
       const lx = lxWorld - camX;
-      if (lx + 110 < 0 || lx - 110 > VIEW_W) return;
+      if (lx + 130 < 0 || lx - 130 > VIEW_W) return;
+
+      const isOut = (aId === 'lights_one_out' && i === state.anomalyState.targetLightIdx);
+      const isFalling = (aId === 'lights_falling' && i === state.anomalyState.targetLightIdx);
 
       let bulbColor = '#ffffff';
-      let glowColor = 'rgba(254, 249, 195, 0.24)';
-      if (aId === 'lights_rainbow') {
-        const hue = (state.time * 120 + i * 60) % 360;
-        bulbColor = `hsl(${hue}, 95%, 65%)`;
-        glowColor = `hsla(${hue}, 95%, 65%, 0.26)`;
-      } else if (aId === 'lights_flicker' && state.anomalyState.flickerDark) {
-        bulbColor = '#475569';
+      let glowColor = 'rgba(254, 249, 195, 0.22)';
+      if (isOut || (aId === 'lights_flicker' && state.anomalyState.flickerDark)) {
+        bulbColor = '#334155';
         glowColor = 'rgba(0,0,0,0)';
+      } else if (aId === 'lights_rainbow') {
+        const hue = (state.time * 120 + i * 45) % 360;
+        bulbColor = `hsl(${hue}, 95%, 65%)`;
+        glowColor = `hsla(${hue}, 95%, 65%, 0.25)`;
+      } else if (aId === 'lights_red') {
+        bulbColor = '#ef4444';
+        glowColor = 'rgba(239, 68, 68, 0.25)';
       }
 
-      // Light cone
-      ctx.fillStyle = glowColor;
-      ctx.beginPath();
-      ctx.moveTo(lx - 58, CEIL_Y);
-      ctx.lineTo(lx + 58, CEIL_Y);
-      ctx.lineTo(lx + 120, FLOOR_Y);
-      ctx.lineTo(lx - 120, FLOOR_Y);
-      ctx.closePath();
-      ctx.fill();
+      if (!isFalling) {
+        ctx.fillStyle = glowColor;
+        ctx.beginPath();
+        ctx.moveTo(lx - 58, CEIL_Y);
+        ctx.lineTo(lx + 58, CEIL_Y);
+        ctx.lineTo(lx + 120, FLOOR_Y);
+        ctx.lineTo(lx - 120, FLOOR_Y);
+        ctx.closePath();
+        ctx.fill();
+      }
 
-      // Fixture bar
-      ctx.fillStyle = '#334155';
-      ctx.fillRect(lx - 62, CEIL_Y - 12, 124, 12);
-      ctx.fillStyle = bulbColor;
-      ctx.fillRect(lx - 56, CEIL_Y - 7, 112, 7);
+      ctx.save();
+      if (isFalling) {
+        ctx.translate(lx - 56, CEIL_Y - 6);
+        ctx.rotate(0.45 + Math.sin(state.time * 3) * 0.08);
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(0, 0, 124, 12);
+        ctx.fillStyle = bulbColor;
+        ctx.fillRect(6, 5, 112, 7);
+      } else {
+        ctx.fillStyle = '#334155';
+        ctx.fillRect(lx - 62, CEIL_Y - 12, 124, 12);
+        ctx.fillStyle = bulbColor;
+        ctx.fillRect(lx - 56, CEIL_Y - 7, 112, 7);
+      }
+      ctx.restore();
     });
 
     // Hanging yellow subway exit signs
-    const signXs = [440, 1520, 2520];
-    signXs.forEach((sxWorld) => {
+    SIGN_XS.forEach((sxWorld) => {
       const sx = sxWorld - camX;
       if (sx + 130 < 0 || sx - 130 > VIEW_W) return;
 
-      // Hanging rods
       ctx.strokeStyle = '#475569';
       ctx.lineWidth = 3;
       ctx.beginPath();
@@ -1350,38 +1633,49 @@
       ctx.lineTo(sx + 50, 32);
       ctx.stroke();
 
-      // Yellow sign box
-      ctx.fillStyle = aId === 'sign_help' ? '#ef4444' : '#facc15';
+      ctx.save();
+      ctx.translate(sx, 49);
+      if (aId === 'sign_upside_down') ctx.rotate(Math.PI);
+
+      let bg = '#facc15';
+      let fg = '#0f172a';
+      if (aId === 'sign_help') { bg = '#ef4444'; fg = '#ffffff'; }
+      else if (aId === 'sign_color_blue') { bg = '#3b82f6'; fg = '#ffffff'; }
+
+      ctx.fillStyle = bg;
       ctx.strokeStyle = '#0f172a';
       ctx.lineWidth = 3;
-      roundRect(ctx, sx - 96, 26, 192, 46, 7);
+      roundRect(ctx, -96, -23, 192, 46, 7);
       ctx.fill();
       ctx.stroke();
 
-      ctx.fillStyle = aId === 'sign_help' ? '#ffffff' : '#0f172a';
+      ctx.fillStyle = fg;
       ctx.font = '900 18px "M PLUS Rounded 1c", sans-serif';
       ctx.textAlign = 'center';
 
       if (aId === 'sign_help') {
-        ctx.fillText('ひきかえせ ひきかえせ', sx, 56);
+        ctx.fillText('ひきかえせ ひきかえせ', 0, 7);
       } else if (aId === 'sign_wrong_num') {
-        ctx.fillText(`出口  ${state.anomalyState.wrongSignText}  →`, sx, 56);
+        ctx.fillText(`出口  ${state.anomalyState.wrongSignText}  →`, 0, 7);
+      } else if (aId === 'hud_exit_glitch') {
+        ctx.fillText(`出口  ${state.anomalyState.glitchNum}  →`, 0, 7);
+      } else if (aId === 'sign_arrow_left') {
+        ctx.fillText(`←  出口  ${state.exitNum}`, 0, 7);
       } else {
-        ctx.fillText(`出口  ${state.exitNum}  →`, sx, 56);
+        ctx.fillText(`出口  ${state.exitNum}  →`, 0, 7);
       }
+      ctx.restore();
     });
   }
 
   function drawCeilingEyes(ctx, camX) {
-    const eyeXs = [620, 960, 1300, 1740, 2180];
+    const eyeXs = [820, 1520, 2220, 2920, 3620, 4320];
     for (const exW of eyeXs) {
       const ex = exW - camX;
       if (ex < -60 || ex > VIEW_W + 60) continue;
-      // Dark crack on ceiling
       ctx.fillStyle = '#0f172a';
       roundRect(ctx, ex - 34, CEIL_Y - 10, 68, 22, 10);
       ctx.fill();
-      // Tracking eyes
       const look = Math.max(-5, Math.min(5, (state.player.x - exW) * 0.015));
       for (const side of [-13, 13]) {
         ctx.fillStyle = '#ffffff';
@@ -1402,7 +1696,6 @@
     if (ux < -120 || ux > VIEW_W + 120) return;
 
     ctx.save();
-    // Tractor beam
     ctx.fillStyle = 'rgba(74, 222, 128, 0.24)';
     ctx.beginPath();
     ctx.moveTo(ux - 24, uy + 14);
@@ -1412,10 +1705,7 @@
     ctx.closePath();
     ctx.fill();
 
-    // Alien ball inside glass dome
     window.PBRenderer.drawBall(ctx, ux, uy - 12, 18, 'alien_ball', { mood: 'happy', time: state.time });
-
-    // Glass dome
     ctx.fillStyle = 'rgba(186, 230, 253, 0.45)';
     ctx.strokeStyle = '#38bdf8';
     ctx.lineWidth = 2;
@@ -1424,7 +1714,6 @@
     ctx.fill();
     ctx.stroke();
 
-    // Saucer body
     ctx.fillStyle = '#64748b';
     ctx.strokeStyle = '#1e293b';
     ctx.lineWidth = 2.5;
@@ -1432,14 +1721,41 @@
     ctx.ellipse(ux, uy + 4, 52, 14, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+    ctx.restore();
+  }
 
-    // Blinking lights
-    for (let i = -2; i <= 2; i++) {
-      ctx.fillStyle = ((Math.floor(state.time * 6) + i) % 2 === 0) ? '#4ade80' : '#facc15';
+  function drawHussarFlyby(ctx, camX) {
+    const hx = state.anomalyState.hussarX - camX;
+    const hy = 185 + Math.sin(state.time * 5) * 20;
+    if (hx < -140 || hx > VIEW_W + 140) return;
+    window.PBRenderer.drawBall(ctx, hx, hy, 44, 'boss_hussar', {
+      mood: 'happy', lookX: -0.2, time: state.time, moving: true
+    });
+  }
+
+  function drawCatBall(ctx, camX) {
+    const cx = state.anomalyState.catX - camX;
+    const cy = FLOOR_Y - 24;
+    if (cx < -80 || cx > VIEW_W + 80) return;
+    ctx.save();
+    // Cute cat ears
+    ctx.fillStyle = '#fb923c';
+    ctx.strokeStyle = '#1e293b';
+    ctx.lineWidth = 2.5;
+    for (const side of [-1, 1]) {
       ctx.beginPath();
-      ctx.arc(ux + i * 18, uy + 4, 4, 0, Math.PI * 2);
+      ctx.moveTo(cx + side * 6, cy - 20);
+      ctx.lineTo(cx + side * 20, cy - 38);
+      ctx.lineTo(cx + side * 24, cy - 12);
+      ctx.closePath();
       ctx.fill();
+      ctx.stroke();
     }
+    window.PBRenderer.drawBall(ctx, cx, cy, 24, 'poland', { mood: 'happy', lookX: -0.2, time: state.time, moving: true });
+    ctx.fillStyle = '#ea580c';
+    ctx.font = '900 13px "M PLUS Rounded 1c", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('にゃー♪', cx, cy - 42);
     ctx.restore();
   }
 
@@ -1449,7 +1765,6 @@
     if (sx < -80 || sx > VIEW_W + 80) return;
 
     ctx.save();
-    // Shadowy mysterious Polandball
     ctx.fillStyle = '#0f172a';
     ctx.strokeStyle = '#334155';
     ctx.lineWidth = 3;
@@ -1458,7 +1773,6 @@
     ctx.fill();
     ctx.stroke();
 
-    // Glowing white eyes (looks away innocently when player looks left!)
     const playerLookingAtMe = state.player.facing === -1;
     const lookX = playerLookingAtMe ? -6 : 6;
     const lookY = playerLookingAtMe ? -5 : 0;
@@ -1468,7 +1782,6 @@
       ctx.ellipse(sx + side + lookX, sy - 4 + lookY, 5.5, 7, 0, 0, Math.PI * 2);
       ctx.fill();
     }
-
     if (playerLookingAtMe) {
       ctx.fillStyle = '#64748b';
       ctx.font = '800 13px "M PLUS Rounded 1c", sans-serif';
@@ -1478,104 +1791,98 @@
     ctx.restore();
   }
 
-  function drawReichtangle(ctx, camX) {
-    const rx = state.anomalyState.reichtangleX - camX;
-    if (rx < -200 || rx > VIEW_W + 200) return;
+  function drawChaser(ctx, camX, aId) {
+    const cx = state.anomalyState.chaseX - camX;
+    if (cx < -220 || cx > VIEW_W + 220) return;
 
-    const rw = 104;
-    const rh = 246;
-    const ry = FLOOR_Y - rh;
-
-    ctx.save();
-    // Shadow
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.35)';
-    ctx.beginPath();
-    ctx.ellipse(rx, FLOOR_Y, rw * 0.65, 14, 0, 0, Math.PI * 2);
-    ctx.fill();
-
-    // Slight menacing wobble
-    ctx.translate(rx, ry + rh / 2);
-    ctx.rotate(Math.sin(state.time * 18) * 0.04);
-    ctx.translate(-rw / 2, -rh / 2);
-
-    // Classic Black-White-Red stripes (Reichtangle)
-    ctx.fillStyle = '#111827';
-    ctx.fillRect(0, 0, rw, rh / 3);
-    ctx.fillStyle = '#f8fafc';
-    ctx.fillRect(0, rh / 3, rw, rh / 3);
-    ctx.fillStyle = '#dc2626';
-    ctx.fillRect(0, (rh / 3) * 2, rw, rh / 3);
-
-    ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = 4;
-    ctx.strokeRect(0, 0, rw, rh);
-
-    // Tiny white glowing eyes
-    ctx.fillStyle = '#ffffff';
-    ctx.fillRect(26, 36, 12, 12);
-    ctx.fillRect(66, 36, 12, 12);
-
-    // Speech bubble "Guten Tag..."
-    ctx.fillStyle = '#ffffff';
-    ctx.strokeStyle = '#0f172a';
-    ctx.lineWidth = 2.5;
-    roundRect(ctx, -20, -44, 144, 34, 10);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#dc2626';
-    ctx.font = '900 15px "M PLUS Rounded 1c", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('Guten Tag...', rw / 2, -22);
-
-    ctx.restore();
+    if (aId === 'chase_reichtangle') {
+      const rw = 104, rh = 246, ry = FLOOR_Y - rh;
+      ctx.save();
+      ctx.translate(cx, ry + rh / 2);
+      ctx.rotate(Math.sin(state.time * 18) * 0.04);
+      ctx.translate(-rw / 2, -rh / 2);
+      ctx.fillStyle = '#111827'; ctx.fillRect(0, 0, rw, rh / 3);
+      ctx.fillStyle = '#f8fafc'; ctx.fillRect(0, rh / 3, rw, rh / 3);
+      ctx.fillStyle = '#dc2626'; ctx.fillRect(0, (rh / 3) * 2, rw, rh / 3);
+      ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 4; ctx.strokeRect(0, 0, rw, rh);
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(26, 36, 12, 12); ctx.fillRect(66, 36, 12, 12);
+      ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 2.5;
+      roundRect(ctx, -20, -44, 144, 34, 10); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#dc2626'; ctx.font = '900 15px "M PLUS Rounded 1c", sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('Guten Tag...', rw / 2, -22);
+      ctx.restore();
+    } else if (aId === 'chase_boulder') {
+      ctx.save();
+      ctx.translate(cx, FLOOR_Y - 76);
+      ctx.rotate(-state.time * 6);
+      window.PBRenderer.drawBall(ctx, 0, 0, 76, 'slime_ball', { mood: 'angry', time: state.time });
+      ctx.restore();
+    } else if (aId === 'chase_alien_king') {
+      window.PBRenderer.drawBall(ctx, cx, FLOOR_Y - 68, 66, 'boss_alien_king', {
+        mood: 'angry', lookX: -0.22, time: state.time, moving: true
+      });
+    } else if (aId === 'chase_napoleon') {
+      window.PBRenderer.drawBall(ctx, cx, FLOOR_Y - 56, 56, 'boss_napoleon', {
+        mood: 'angry', lookX: -0.22, time: state.time, moving: true, hopFreq: 18
+      });
+    }
   }
 
   function drawWalker(ctx, camX, aId) {
     const wx = state.walker.x - camX;
-    if (wx < -220 || wx > VIEW_W + 220) return;
+    if (wx < -240 || wx > VIEW_W + 240) return;
 
     if (aId === 'walker_tiny_parade') {
-      // 5 tiny adorable German balls marching in a line!
       for (let i = 0; i < 5; i++) {
         window.PBRenderer.drawBall(ctx, wx + i * 38, FLOOR_Y - 14, 14, 'germany', {
-          mood: 'normal',
-          lookX: -0.2,
-          time: state.time + i * 0.25,
-          moving: true,
-          hopFreq: 13
+          mood: 'normal', lookX: -0.2, time: state.time + i * 0.25, moving: true, hopFreq: 13
         });
       }
       return;
     }
 
-    if (aId === 'flag_upside_down') {
-      // Upside-down Polandball (white on top, red on bottom!)
+    if (aId === 'walker_twins') {
+      for (const ox of [-22, 26]) {
+        window.PBRenderer.drawBall(ctx, wx + ox, FLOOR_Y - 30, 30, 'germany', {
+          mood: 'normal', lookX: -0.2, time: state.time, moving: true
+        });
+      }
+      return;
+    }
+
+    if (aId === 'walker_stack') {
+      for (let i = 0; i < 3; i++) {
+        window.PBRenderer.drawBall(ctx, wx, FLOOR_Y - 26 - i * 48, 26, 'germany', {
+          mood: 'normal', lookX: -0.2, time: state.time + i * 0.2, moving: true
+        });
+      }
+      return;
+    }
+
+    if (aId === 'flag_upside_down' || aId === 'walker_upside_flag') {
       ctx.save();
       ctx.translate(wx, FLOOR_Y - 30);
       const hop = Math.abs(Math.sin(state.time * 10)) * 8;
       ctx.translate(0, -hop);
-      // Draw circle upside down
       ctx.save();
       ctx.beginPath();
       ctx.arc(0, 0, 30, 0, Math.PI * 2);
       ctx.clip();
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(-32, -32, 64, 32);
-      ctx.fillStyle = '#dc2626';
-      ctx.fillRect(-32, 0, 64, 32);
+      if (aId === 'flag_upside_down') {
+        ctx.fillStyle = '#ffffff'; ctx.fillRect(-32, -32, 64, 32);
+        ctx.fillStyle = '#dc2626'; ctx.fillRect(-32, 0, 64, 32);
+      } else {
+        // Upside-down Germany (Gold-Red-Black instead of Black-Red-Gold!)
+        ctx.fillStyle = '#facc15'; ctx.fillRect(-32, -32, 64, 21);
+        ctx.fillStyle = '#dc2626'; ctx.fillRect(-32, -11, 64, 22);
+        ctx.fillStyle = '#111827'; ctx.fillRect(-32, 11, 64, 22);
+      }
       ctx.restore();
-      ctx.strokeStyle = '#1a1d26';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(0, 0, 30, 0, Math.PI * 2);
-      ctx.stroke();
-      // Eyes
+      ctx.strokeStyle = '#1a1d26'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(0, 0, 30, 0, Math.PI * 2); ctx.stroke();
       ctx.fillStyle = '#ffffff';
       for (const sx of [-10, 10]) {
-        ctx.beginPath();
-        ctx.ellipse(sx - 4, -4, 6, 7.5, 0, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
+        ctx.beginPath(); ctx.ellipse(sx - 4, -4, 6, 7.5, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
       }
       ctx.restore();
       return;
@@ -1589,44 +1896,57 @@
     let hopFreq = 10;
     let extraY = 0;
 
-    if (aId === 'walker_giant') {
-      r = 108;
-      hopFreq = 5;
-    } else if (aId === 'walker_fast') {
-      hopFreq = 22;
-      mood = 'angry';
-    } else if (aId === 'walker_stare') {
-      moving = false;
-      lookX = state.player.x < state.walker.x ? -0.22 : 0.22;
-      mood = 'angry';
-    } else if (aId === 'walker_ussr') {
-      ballId = 'boss_ussr';
-      r = 44;
-    } else if (aId === 'walker_happy') {
-      mood = 'happy';
-      extraY = -Math.abs(Math.sin(state.time * 7)) * 48;
-    } else if (aId === 'doppelganger') {
-      ballId = saveData.selectedBall;
-      moving = state.player.moving;
-      lookX = -state.player.facing * 0.2;
-    }
+    if (aId === 'walker_giant') { r = 108; hopFreq = 5; }
+    else if (aId === 'walker_fast') { hopFreq = 22; mood = 'angry'; }
+    else if (aId === 'walker_stare') { moving = false; lookX = state.player.x < state.walker.x ? -0.22 : 0.22; mood = 'angry'; }
+    else if (aId === 'walker_sleeping') { moving = false; mood = 'happy'; }
+    else if (aId === 'walker_ussr') { ballId = 'boss_ussr'; r = 44; }
+    else if (aId === 'walker_happy') { mood = 'happy'; extraY = -Math.abs(Math.sin(state.time * 7)) * 48; }
+    else if (aId === 'walker_floating') { extraY = -85 + Math.sin(state.time * 4) * 14; moving = false; }
+    else if (aId === 'walker_france') { ballId = 'france'; }
+    else if (aId === 'walker_usa') { ballId = 'usa'; }
+    else if (aId === 'walker_japan') { ballId = 'japan'; }
+    else if (aId === 'walker_israel') { ballId = 'israel_cube'; }
+    else if (aId === 'walker_viking') { ballId = 'viking_ball'; }
+    else if (aId === 'walker_mummy') { ballId = 'egypt_mummy'; }
+    else if (aId === 'walker_pirate') { ballId = 'pirate_ball'; }
+    else if (aId === 'doppelganger') { ballId = saveData.selectedBall; moving = state.player.moving; lookX = -state.player.facing * 0.2; }
 
     const wy = FLOOR_Y - r + extraY;
 
+    ctx.save();
+    if (aId === 'walker_ceiling') {
+      ctx.translate(wx, CEIL_Y + r);
+      ctx.scale(1, -1);
+      window.PBRenderer.drawBall(ctx, 0, 0, r, ballId, { mood, lookX, time: state.time, moving });
+      ctx.restore();
+      return;
+    }
+    if (aId === 'walker_rolling') {
+      ctx.translate(wx, wy);
+      ctx.rotate(-state.time * 8);
+      window.PBRenderer.drawBall(ctx, 0, 0, r, ballId, { mood, lookX, time: state.time, moving: false });
+      ctx.restore();
+      return;
+    }
+
     window.PBRenderer.drawBall(ctx, wx, wy, r, ballId, {
-      mood,
-      lookX,
-      time: state.time,
-      moving,
-      hopFreq
+      mood, lookX, time: state.time, moving, hopFreq,
+      ghost: aId === 'walker_ghost'
     });
 
-    // Draw cute businessman briefcase & tie for standard German ball
-    if (ballId === 'germany' && r <= 36) {
-      ctx.save();
+    if (aId === 'walker_sleeping') {
+      ctx.fillStyle = '#334155';
+      ctx.font = '900 18px "M PLUS Rounded 1c", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('Zzz…', wx + 20, wy - 36 - Math.sin(state.time * 3) * 5);
+    }
+
+    // Briefcase for normal German walker (unless walker_no_bag!)
+    if (ballId === 'germany' && r <= 36 && aId !== 'walker_no_bag') {
       const bagX = wx + (state.walker.dir < 0 ? 22 : -22);
       const bagY = wy + 12 + Math.sin(state.time * 10) * 3;
-      ctx.fillStyle = '#78350f';
+      ctx.fillStyle = aId === 'walker_bag_red' ? '#dc2626' : '#78350f';
       ctx.strokeStyle = '#1e293b';
       ctx.lineWidth = 2;
       roundRect(ctx, bagX - 11, bagY - 8, 22, 16, 3);
@@ -1635,21 +1955,95 @@
       ctx.beginPath();
       ctx.arc(bagX, bagY - 8, 4, Math.PI, 0);
       ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawPlayer(ctx, camX, aId) {
+    const p = state.player;
+    const pr = getPlayerRadius();
+    const px = p.x - camX;
+
+    if (aId === 'player_shadow_missing') {
+      // Mask out the ground shadow by redrawing a tiny patch? Easier: clip above shadow!
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(0, 0, VIEW_W, FLOOR_Y - 1);
+      ctx.clip();
+      window.PBRenderer.drawBall(ctx, px, p.y, pr, saveData.selectedBall, {
+        mood: p.mood, lookX: p.facing * 0.18, lookY: p.grounded ? 0 : -0.14,
+        time: state.time, moving: p.moving && p.grounded, hopFreq: keys.shift ? 15 : 11
+      });
+      ctx.restore();
+    } else {
+      window.PBRenderer.drawBall(ctx, px, p.y, pr, saveData.selectedBall, {
+        mood: p.mood, lookX: p.facing * 0.18, lookY: p.grounded ? 0 : -0.14,
+        time: state.time, moving: p.moving && p.grounded, hopFreq: keys.shift ? 15 : 11
+      });
+    }
+
+    // Accessories anomalies on player!
+    if (aId === 'player_sunglasses') {
+      ctx.save();
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(px - 22 + p.facing * 4, p.y - 11, 18, 11);
+      ctx.fillRect(px + 4 + p.facing * 4, p.y - 11, 18, 11);
+      ctx.fillRect(px - 4 + p.facing * 4, p.y - 8, 8, 3);
+      ctx.restore();
+    }
+    if (aId === 'player_crown') {
+      ctx.save();
+      const cy = p.y - pr - 4;
+      ctx.fillStyle = '#facc15';
+      ctx.strokeStyle = '#1e293b';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(px - 16, cy);
+      ctx.lineTo(px - 18, cy - 18);
+      ctx.lineTo(px - 7, cy - 8);
+      ctx.lineTo(px, cy - 22);
+      ctx.lineTo(px + 7, cy - 8);
+      ctx.lineTo(px + 18, cy - 18);
+      ctx.lineTo(px + 16, cy);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
       ctx.restore();
     }
   }
 
-  function drawPlayer(ctx, camX) {
-    const p = state.player;
-    const px = p.x - camX;
-    window.PBRenderer.drawBall(ctx, px, p.y, PLAYER_R, saveData.selectedBall, {
-      mood: p.mood,
-      lookX: p.facing * 0.18,
-      lookY: p.grounded ? 0 : -0.14,
-      time: state.time,
-      moving: p.moving && p.grounded,
-      hopFreq: keys.shift ? 15 : 11
-    });
+  function drawAmbientParticles(ctx, camX, aId) {
+    for (const pt of state.ambientParticles) {
+      const px = pt.x - camX;
+      if (px < -40 || px > VIEW_W + 40) continue;
+      if (aId === 'corridor_snow') {
+        ctx.fillStyle = 'rgba(255,255,255,0.9)';
+        ctx.beginPath();
+        ctx.arc(px, pt.y, pt.r, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (aId === 'corridor_bubbles') {
+        ctx.strokeStyle = `hsla(${pt.hue}, 90%, 65%, 0.85)`;
+        ctx.fillStyle = `hsla(${pt.hue}, 90%, 85%, 0.25)`;
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.arc(px, pt.y, pt.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else if (aId === 'falling_plunger') {
+        ctx.save();
+        ctx.translate(px, pt.y);
+        ctx.rotate(Math.sin(state.time * 4 + pt.phase) * 0.5);
+        // Wooden handle
+        ctx.fillStyle = '#b45309';
+        ctx.fillRect(-3, -24, 6, 26);
+        // Red rubber cup
+        ctx.fillStyle = '#dc2626';
+        ctx.beginPath();
+        ctx.arc(0, 4, 12, Math.PI, 0);
+        ctx.fill();
+        ctx.restore();
+      }
+    }
   }
 
   function drawLightingOverlay(ctx, aId) {
@@ -1658,8 +2052,15 @@
       ctx.fillRect(0, 0, VIEW_W, VIEW_H);
       return;
     }
+    if (aId === 'lights_red') {
+      ctx.fillStyle = 'rgba(220, 38, 38, 0.22)';
+      ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    }
+    if (aId === 'screen_sepia') {
+      ctx.fillStyle = 'rgba(120, 75, 20, 0.28)';
+      ctx.fillRect(0, 0, VIEW_W, VIEW_H);
+    }
 
-    // Subtle atmospheric vignette
     const grad = ctx.createRadialGradient(
       VIEW_W / 2, VIEW_H / 2, VIEW_W * 0.34,
       VIEW_W / 2, VIEW_H / 2, VIEW_W * 0.72
@@ -1691,10 +2092,8 @@
       cv.width = 76;
       cv.height = 76;
       window.PBRenderer.renderBallToCanvas(cv, ball.id, 'happy', 0);
-
       const label = document.createElement('span');
       label.textContent = ball.name;
-
       btn.appendChild(cv);
       btn.appendChild(label);
       btn.addEventListener('click', () => {
@@ -1708,26 +2107,47 @@
     });
   }
 
-  function openDex() {
+  function renderDexCards() {
     dexGrid.innerHTML = '';
     dexProgress.textContent = `${saveData.found.length} / ${window.ANOMALIES.length} 発見！`;
+
+    const diffLabel = { 1: '★1 かんたん', 2: '★2 ふつう', 3: '★3 むずかしい' };
+
     window.ANOMALIES.forEach((a, idx) => {
       const unlocked = saveData.found.includes(a.id);
+      if (currentDexFilter === 'd1' && a.diff !== 1) return;
+      if (currentDexFilter === 'd2' && a.diff !== 2) return;
+      if (currentDexFilter === 'd3' && a.diff !== 3) return;
+      if (currentDexFilter === 'unfound' && unlocked) return;
+
       const card = document.createElement('div');
-      card.className = 'dex-card' + (unlocked ? ' unlocked' : ' locked');
-      const spookStars = '👻'.repeat(a.spook);
+      card.className = `dex-card diff-${a.diff}` + (unlocked ? ' unlocked' : ' locked');
       card.innerHTML = `
         <div class="dex-head">
-          <span class="dex-num">#${String(idx + 1).padStart(2, '0')}</span>
+          <span class="dex-num">#${String(idx + 1).padStart(3, '0')}</span>
           <span class="dex-cat">${a.category}</span>
-          <span class="dex-spook">${spookStars}</span>
+          <span class="dex-diff d${a.diff}">${diffLabel[a.diff]}</span>
         </div>
         <div class="dex-name">${unlocked ? a.name : '？？？？？？'}</div>
-        <div class="dex-desc">${unlocked ? a.hint : 'まだ見つけていない異変だよ。通路をよく観察しよう！'}</div>
+        <div class="dex-desc">${unlocked ? a.hint : 'まだ見つけていない異変だよ。長い通路をよく探してみよう！'}</div>
       `;
       dexGrid.appendChild(card);
     });
+  }
+
+  function openDex() {
+    renderDexCards();
     dexModal.classList.remove('hidden');
+  }
+
+  if (dexFilters) {
+    dexFilters.addEventListener('click', (e) => {
+      const btn = e.target.closest('.filter-btn');
+      if (!btn) return;
+      currentDexFilter = btn.dataset.filter;
+      dexFilters.querySelectorAll('.filter-btn').forEach(b => b.classList.toggle('active', b === btn));
+      renderDexCards();
+    });
   }
 
   // ================= INPUT EVENTS =================
@@ -1737,9 +2157,7 @@
     if (e.code === 'ShiftLeft' || e.code === 'ShiftRight') keys.shift = true;
     if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') {
       keys.jump = true;
-      if (state.mode === 'playing' || state.mode === 'clear_walk') {
-        e.preventDefault();
-      }
+      if (state.mode === 'playing' || state.mode === 'clear_walk') e.preventDefault();
     }
   });
 
@@ -1750,7 +2168,6 @@
     if (e.code === 'Space' || e.code === 'ArrowUp' || e.code === 'KeyW') keys.jump = false;
   });
 
-  // On-screen helper buttons (mouse / touch friendly too)
   function bindHoldBtn(id, keyName) {
     const el = document.getElementById(id);
     if (!el) return;
@@ -1766,12 +2183,19 @@
   bindHoldBtn('ctrlDash', 'shift');
   bindHoldBtn('ctrlJump', 'jump');
 
-  // Button listeners
   hintToggle.checked = saveData.showHints;
   hintToggle.addEventListener('change', () => {
     saveData.showHints = hintToggle.checked;
     persistSave();
   });
+
+  if (diffModeSelect) {
+    diffModeSelect.value = saveData.diffMode;
+    diffModeSelect.addEventListener('change', () => {
+      saveData.diffMode = diffModeSelect.value;
+      persistSave();
+    });
+  }
 
   btnStart.addEventListener('click', startNewRun);
   btnPlayAgain.addEventListener('click', startNewRun);
@@ -1802,7 +2226,6 @@
   setupCorridor(null);
   state.mode = 'title';
 
-  // Main RAF Loop
   let lastTs = performance.now();
   function loop(ts) {
     const dt = Math.min(0.05, (ts - lastTs) / 1000);

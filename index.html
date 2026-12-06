@@ -19,7 +19,7 @@
       </div>
       <div class="hud-stats">
         <div class="stat-pill" title="クリアタイム">⏱ <span id="hudTimer">00:00</span></div>
-        <button type="button" id="btnDexHud" class="btn-pill">📖 図鑑 <span id="hudFoundCount">0 / 28</span></button>
+        <button type="button" id="btnDexHud" class="btn-pill">📖 図鑑 <span id="hudFoundCount">0 / 100</span></button>
         <button type="button" id="btnMute" class="btn-pill">🔊 ON</button>
         <button type="button" id="btnTitle" class="btn-pill">🏠 タイトル</button>
       </div>
@@ -42,28 +42,37 @@
             <span class="sign-num">8</span>
             <div class="sign-text">
               <h1>ポーランドボール 8番出口</h1>
-              <p>POLANDBALL EXIT 8 — 2D 異変さがし</p>
+              <p>POLANDBALL EXIT 8 — 全100種類の異変さがし（ロング通路版）</p>
             </div>
           </div>
 
           <div class="rules-box">
-            <div class="rule-item">🔍 <strong>異変を見逃さないこと！</strong>（ポスター・ドア・すれ違うドイツボールをよく見よう）</div>
-            <div class="rule-item">⬅️ <strong>異変を見つけたら</strong>、すぐに左の入口へ<strong>引き返す</strong>こと！</div>
-            <div class="rule-item">➡️ <strong>異変がなければ</strong>、右の出口へ<strong>進む</strong>こと！</div>
-            <div class="rule-item">🎉 <strong>8番出口</strong>から外に出られたらクリア！</div>
+            <div class="rule-item">🔍 <strong>異変を見逃さないこと！</strong>（ポスター・ドア・すれ違うドイツボール・天井・床をよく見よう）</div>
+            <div class="rule-item">⬅️ <strong>異変を見つけたら</strong>左の入口へ<strong>引き返す</strong> ／ ➡️ <strong>異変がなければ</strong>右の出口へ<strong>進む</strong></div>
+            <div class="rule-item">🎉 <strong>8番出口</strong>から外に出られたらクリア！（Shiftでダッシュできるよ）</div>
           </div>
 
           <div class="section-label">じぶんのポーランドボールを選ぼう！</div>
           <div id="charGrid" class="char-grid"></div>
 
-          <label class="hint-toggle">
-            <input type="checkbox" id="hintToggle" checked />
-            <span>ミスしたときに「さっきの異変ヒント」を表示する（おすすめ）</span>
-          </label>
+          <div class="options-row">
+            <label class="hint-toggle">
+              <input type="checkbox" id="hintToggle" checked />
+              <span>ミス時に異変ヒント表示</span>
+            </label>
+            <label class="diff-select-wrap">
+              <span>異変のむずかしさ：</span>
+              <select id="diffModeSelect">
+                <option value="balanced">バランス（おすすめ）</option>
+                <option value="easy">★1 かんたん多め</option>
+                <option value="hard">★3 むずかしい多め</option>
+              </select>
+            </label>
+          </div>
 
           <div class="modal-actions">
             <button type="button" id="btnStart" class="btn-primary">▶ ゲームスタート！</button>
-            <button type="button" id="btnDex" class="btn-secondary">📖 異変図鑑を見る</button>
+            <button type="button" id="btnDex" class="btn-secondary">📖 異変図鑑（全100種）</button>
           </div>
         </div>
       </div>
@@ -73,10 +82,17 @@
         <div class="modal-card dex-card-modal">
           <div class="modal-header">
             <div>
-              <h2>📖 異変図鑑（コレクション）</h2>
-              <p id="dexProgress" class="dex-sub">0 / 28 発見！</p>
+              <h2>📖 異変図鑑（全100種類コレクション）</h2>
+              <p id="dexProgress" class="dex-sub">0 / 100 発見！</p>
             </div>
             <button type="button" id="btnDexClose" class="btn-close">✕ とじる</button>
+          </div>
+          <div id="dexFilters" class="dex-filters">
+            <button type="button" class="filter-btn active" data-filter="all">すべて</button>
+            <button type="button" class="filter-btn" data-filter="d1">★1 かんたん</button>
+            <button type="button" class="filter-btn" data-filter="d2">★2 ふつう</button>
+            <button type="button" class="filter-btn" data-filter="d3">★3 むずかしい</button>
+            <button type="button" class="filter-btn" data-filter="unfound">未発見のみ</button>
           </div>
           <div id="dexGrid" class="dex-grid"></div>
         </div>
