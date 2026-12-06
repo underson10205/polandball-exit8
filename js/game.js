@@ -178,16 +178,26 @@
     // 68% anomaly, 32% normal
     if (Math.random() > 0.68) return null;
 
-    const pool = window.ANOMALIES.filter(a => a.id !== state.lastAnomalyId);
+    // Until all 100 anomalies are found, never repeat an already-discovered anomaly!
+    const undiscovered = window.ANOMALIES.filter(a => !saveData.found.includes(a.id));
+    let pool = undiscovered.length > 0
+      ? undiscovered.filter(a => a.id !== state.lastAnomalyId)
+      : window.ANOMALIES.filter(a => a.id !== state.lastAnomalyId);
+    if (pool.length === 0) {
+      pool = undiscovered.length > 0 ? undiscovered : window.ANOMALIES;
+    }
+
     const weighted = [];
     for (const a of pool) {
-      let w = saveData.found.includes(a.id) ? 1 : 4;
+      let w = 2;
       if (saveData.diffMode === 'easy') {
-        if (a.diff === 1) w *= 3;
-        else if (a.diff === 3) w = Math.max(1, Math.floor(w * 0.4));
+        if (a.diff === 1) w = 6;
+        else if (a.diff === 2) w = 2;
+        else w = 1;
       } else if (saveData.diffMode === 'hard') {
-        if (a.diff === 3) w *= 4;
-        else if (a.diff === 2) w *= 2;
+        if (a.diff === 3) w = 6;
+        else if (a.diff === 2) w = 3;
+        else w = 1;
       }
       for (let i = 0; i < w; i++) weighted.push(a);
     }
@@ -316,7 +326,12 @@
         if (isNew) {
           saveData.found.push(a.id);
           persistSave();
-          showToast(`✨ 新発見！「${a.name}」(★${a.diff}) を図鑑に登録！ (${saveData.found.length}/100)`, 'success', 3.6);
+          if (saveData.found.length >= window.ANOMALIES.length) {
+            window.SoundFX.playClearFanfare();
+            showToast(`🏆 祝・全${window.ANOMALIES.length}種類の異変を完全コンプリート！！`, 'success', 5.0);
+          } else {
+            showToast(`✨ 新発見！「${a.name}」(★${a.diff}) を図鑑に登録！ (${saveData.found.length}/${window.ANOMALIES.length})`, 'success', 3.6);
+          }
         } else {
           showToast(`👍 ナイス判断！異変「${a.name}」を見抜いた！`, 'success', 2.4);
         }
