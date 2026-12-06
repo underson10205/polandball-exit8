@@ -14,8 +14,8 @@
     <!-- Top HUD Bar -->
     <header class="hud-bar">
       <div class="hud-brand">
-        <span class="exit-badge">出口 <strong id="hudExitNum">0</strong></span>
-        <span class="brand-title">ポーランドボール 8番出口</span>
+        <span class="exit-badge"><span id="hudExitLabel">出口</span> <strong id="hudExitNum">0</strong></span>
+        <span id="hudBrandTitle" class="brand-title">ポーランドボール 8番出口</span>
       </div>
       <div class="hud-stats">
         <div class="stat-pill" title="クリアタイム">⏱ <span id="hudTimer">00:00</span></div>
@@ -41,15 +41,31 @@
           <div class="subway-sign">
             <span class="sign-num">8</span>
             <div class="sign-text">
-              <h1>ポーランドボール 8番出口</h1>
-              <p>POLANDBALL EXIT 8 — 全120種類の異変さがし（ロング通路＆備品たっぷり版）</p>
+              <h1>ポーランドボール 8番出口＆8番のりば</h1>
+              <p>POLANDBALL EXIT 8 — 全2ステージ × 異変120種類（合計240種！）</p>
             </div>
           </div>
 
+          <div class="stage-selector" id="stageSelector">
+            <button type="button" class="stage-btn active" data-stage="1">
+              <span class="stage-icon">🚇</span>
+              <span class="stage-info">
+                <strong>ステージ1：8番出口（地下通路）</strong>
+                <small id="stage1Count">異変 0 / 120</small>
+              </span>
+            </button>
+            <button type="button" class="stage-btn" data-stage="2">
+              <span class="stage-icon">🚃</span>
+              <span class="stage-info">
+                <strong>ステージ2：8番のりば（地下鉄車内）</strong>
+                <small id="stage2Count">異変 0 / 120</small>
+              </span>
+            </button>
+          </div>
+
           <div class="rules-box">
-            <div class="rule-item">🔍 <strong>異変を見逃さないこと！</strong>（ポスター・ベンチ・自販機・時計・消火器・通行人などをよく見よう）</div>
-            <div class="rule-item">⬅️ <strong>異変を見つけたら</strong>左の入口へ<strong>引き返す</strong> ／ ➡️ <strong>異変がなければ</strong>右の出口へ<strong>進む</strong></div>
-            <div class="rule-item">🎉 <strong>8番出口</strong>から外に出られたらクリア！（Shiftでダッシュできるよ）</div>
+            <div class="rule-item">🔍 <strong>異変を見逃さないこと！</strong> ⬅️ 異変あり→<strong>左へ引き返す</strong> ／ ➡️ 異変なし→<strong>右へ進む</strong></div>
+            <div class="rule-item">🎉 <strong>8番出口 / 8号車</strong>までたどり着けば脱出クリア！（Shiftでダッシュできるよ）</div>
           </div>
 
           <div class="section-label">じぶんのポーランドボールを選ぼう！</div>
@@ -64,7 +80,7 @@
 
           <div class="modal-actions">
             <button type="button" id="btnStart" class="btn-primary">▶ ゲームスタート！</button>
-            <button type="button" id="btnDex" class="btn-secondary">📖 異変図鑑（全120種）</button>
+            <button type="button" id="btnDex" class="btn-secondary">📖 異変図鑑（全240種）</button>
           </div>
         </div>
       </div>
@@ -74,13 +90,17 @@
         <div class="modal-card dex-card-modal">
           <div class="modal-header">
             <div>
-              <h2>📖 異変図鑑（全120種類コレクション）</h2>
+              <h2 id="dexTitle">📖 異変図鑑（ステージ1：全120種）</h2>
               <p id="dexProgress" class="dex-sub">0 / 120 発見！</p>
             </div>
             <div class="dex-header-actions">
-              <button type="button" id="btnResetData" class="btn-reset">🗑 データリセット</button>
+              <button type="button" id="btnResetData" class="btn-reset">🗑 このステージをリセット</button>
               <button type="button" id="btnDexClose" class="btn-close">✕ とじる</button>
             </div>
+          </div>
+          <div id="dexStageTabs" class="dex-stage-tabs">
+            <button type="button" class="dex-stage-tab active" data-stage="1">🚇 ステージ1：地下通路（120種）</button>
+            <button type="button" class="dex-stage-tab" data-stage="2">🚃 ステージ2：地下鉄車内（120種）</button>
           </div>
           <div id="dexFilters" class="dex-filters">
             <button type="button" class="filter-btn active" data-filter="all">すべて</button>
@@ -97,8 +117,8 @@
       <div id="clearModal" class="modal-backdrop hidden">
         <div class="modal-card clear-card">
           <div class="clear-badge">🎉 ESCAPE SUCCESS!! 🎉</div>
-          <h2>8番出口から脱出できたよ！</h2>
-          <p class="clear-sub">おめでとう！外の青空がまぶしいね！</p>
+          <h2 id="clearHeading">8番出口から脱出できたよ！</h2>
+          <p id="clearSub" class="clear-sub">おめでとう！外の青空がまぶしいね！</p>
           <div class="clear-stats">
             <div class="clear-stat">
               <span>クリアタイム</span>
@@ -110,7 +130,7 @@
             </div>
             <div class="clear-stat">
               <span>見つけた異変</span>
-              <strong id="clearDexVal">0 / 28</strong>
+              <strong id="clearDexVal">0 / 120</strong>
             </div>
           </div>
           <div class="modal-actions">
@@ -140,6 +160,8 @@
   <script src="js/polandballRenderer.js"></script>
   <script src="js/audio.js"></script>
   <script src="js/anomalies.js"></script>
+  <script src="js/anomalies_stage2.js"></script>
+  <script src="js/stage2Renderer.js"></script>
   <script src="js/game.js"></script>
 </body>
 </html>

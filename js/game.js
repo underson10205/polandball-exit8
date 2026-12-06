@@ -32,7 +32,9 @@
   const ctx = canvas.getContext('2d');
 
   // UI Elements
+  const hudExitLabel = document.getElementById('hudExitLabel');
   const hudExitNum = document.getElementById('hudExitNum');
+  const hudBrandTitle = document.getElementById('hudBrandTitle');
   const hudFoundCount = document.getElementById('hudFoundCount');
   const hudTimer = document.getElementById('hudTimer');
   const toastEl = document.getElementById('toast');
@@ -42,11 +44,15 @@
   const dexModal = document.getElementById('dexModal');
   const clearModal = document.getElementById('clearModal');
   const charGrid = document.getElementById('charGrid');
+  const stageSelector = document.getElementById('stageSelector');
+  const stage1CountEl = document.getElementById('stage1Count');
+  const stage2CountEl = document.getElementById('stage2Count');
   const dexGrid = document.getElementById('dexGrid');
+  const dexTitle = document.getElementById('dexTitle');
   const dexProgress = document.getElementById('dexProgress');
+  const dexStageTabs = document.getElementById('dexStageTabs');
   const dexFilters = document.getElementById('dexFilters');
   const hintToggle = document.getElementById('hintToggle');
-  const diffModeSelect = document.getElementById('diffModeSelect');
 
   const btnStart = document.getElementById('btnStart');
   const btnDex = document.getElementById('btnDex');
@@ -59,29 +65,52 @@
   const btnClearTitle = document.getElementById('btnClearTitle');
 
   let currentDexFilter = 'all';
+  let currentDexStage = 1;
   let saveData = loadSave();
+
+  function getStageAnomalies(stage = saveData.stage) {
+    return stage === 2 ? window.STAGE2_ANOMALIES : window.ANOMALIES;
+  }
+
+  function getStageFound(stage = saveData.stage) {
+    if (!saveData.foundByStage) saveData.foundByStage = { 1: [], 2: [] };
+    if (!Array.isArray(saveData.foundByStage[stage])) saveData.foundByStage[stage] = [];
+    return saveData.foundByStage[stage];
+  }
 
   function loadSave() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY) || localStorage.getItem('polandball_exit8_save_v1');
       if (raw) {
         const parsed = JSON.parse(raw);
+        const f1 = parsed.foundByStage && Array.isArray(parsed.foundByStage[1])
+          ? parsed.foundByStage[1]
+          : (Array.isArray(parsed.found) ? parsed.found : []);
+        const f2 = parsed.foundByStage && Array.isArray(parsed.foundByStage[2])
+          ? parsed.foundByStage[2]
+          : [];
+        const b1 = parsed.bestTimeByStage && typeof parsed.bestTimeByStage[1] === 'number'
+          ? parsed.bestTimeByStage[1]
+          : (typeof parsed.bestTime === 'number' ? parsed.bestTime : null);
+        const b2 = parsed.bestTimeByStage && typeof parsed.bestTimeByStage[2] === 'number'
+          ? parsed.bestTimeByStage[2]
+          : null;
         return {
-          found: Array.isArray(parsed.found) ? parsed.found : [],
+          stage: parsed.stage === 2 ? 2 : 1,
+          foundByStage: { 1: f1, 2: f2 },
+          bestTimeByStage: { 1: b1, 2: b2 },
           selectedBall: parsed.selectedBall || 'poland',
           showHints: parsed.showHints !== false,
-          diffMode: parsed.diffMode || 'balanced', // 'balanced' | 'easy' | 'hard'
-          bestTime: typeof parsed.bestTime === 'number' ? parsed.bestTime : null,
           clears: parsed.clears || 0
         };
       }
     } catch (_) {}
     return {
-      found: [],
+      stage: 1,
+      foundByStage: { 1: [], 2: [] },
+      bestTimeByStage: { 1: null, 2: null },
       selectedBall: 'poland',
       showHints: true,
-      diffMode: 'balanced',
-      bestTime: null,
       clears: 0
     };
   }
@@ -102,6 +131,7 @@
     tutorialDone: false,
     currentAnomaly: null,
     lastAnomalyId: null,
+    selectedBallId: saveData.selectedBall,
     elapsedRun: 0,
     time: 0,
     cameraX: 0,
@@ -138,8 +168,8 @@
 
   function getPlayerRadius() {
     const aId = state.currentAnomaly ? state.currentAnomaly.id : null;
-    if (aId === 'player_giant') return 58;
-    if (aId === 'player_tiny') return 14;
+    if (aId === 'player_giant' || aId === 's2_player_giant') return 58;
+    if (aId === 'player_tiny' || aId === 's2_player_tiny') return 14;
     return BASE_PLAYER_R;
   }
 
@@ -159,15 +189,28 @@
   }
 
   function updateHud() {
+    const isS2 = saveData.stage === 2;
+    const list = getStageAnomalies();
+    const found = getStageFound();
+
+    if (hudExitLabel) hudExitLabel.textContent = isS2 ? '号車' : '出口';
+    if (hudBrandTitle) hudBrandTitle.textContent = isS2 ? 'ポーランドボール 8番のりば' : 'ポーランドボール 8番出口';
     hudExitNum.textContent = state.exitNum;
-    hudFoundCount.textContent = `${saveData.found.length} / ${window.ANOMALIES.length}`;
+    hudFoundCount.textContent = `${found.length} / ${list.length}`;
     hudTimer.textContent = formatTime(state.elapsedRun);
 
+    if (stage1CountEl) stage1CountEl.textContent = `異変 ${getStageFound(1).length} / ${window.ANOMALIES.length}`;
+    if (stage2CountEl) stage2CountEl.textContent = `異変 ${getStageFound(2).length} / ${window.STAGE2_ANOMALIES.length}`;
+
     if (state.mode === 'playing' && state.exitNum === 0 && !state.tutorialDone) {
-      guideBanner.textContent = 'まずは0番出口！長い通路をよく観察して、右の曲がり角へ進もう →（Shiftでダッシュ）';
+      guideBanner.textContent = isS2
+        ? 'まずは0号車！車内のようすをよく覚えて、右の連結ドアへ進もう →（Shiftでダッシュ）'
+        : 'まずは0番出口！長い通路をよく観察して、右の曲がり角へ進もう →（Shiftでダッシュ）';
       guideBanner.classList.remove('hidden');
     } else if (state.mode === 'clear_walk') {
-      guideBanner.textContent = '🎉 8番出口に到着！右の階段から外の青空へ出よう！ →';
+      guideBanner.textContent = isS2
+        ? '🎉 8号車に到着！右の8番のりばホームへ降りよう！ →'
+        : '🎉 8番出口に到着！右の階段から外の青空へ出よう！ →';
       guideBanner.classList.remove('hidden');
     } else {
       guideBanner.classList.add('hidden');
@@ -188,13 +231,16 @@
     // 68% anomaly, 32% normal
     if (Math.random() > 0.68) return null;
 
-    // Until all anomalies are found, never repeat an already-discovered anomaly!
-    const undiscovered = window.ANOMALIES.filter(a => !saveData.found.includes(a.id));
+    const allList = getStageAnomalies();
+    const foundList = getStageFound();
+
+    // Until all 120 anomalies in this stage are found, never repeat an already-discovered anomaly!
+    const undiscovered = allList.filter(a => !foundList.includes(a.id));
     let pool = undiscovered.length > 0
       ? undiscovered.filter(a => a.id !== state.lastAnomalyId)
-      : window.ANOMALIES.filter(a => a.id !== state.lastAnomalyId);
+      : allList.filter(a => a.id !== state.lastAnomalyId);
     if (pool.length === 0) {
-      pool = undiscovered.length > 0 ? undiscovered : window.ANOMALIES;
+      pool = undiscovered.length > 0 ? undiscovered : allList;
     }
 
     const chosen = pool[Math.floor(Math.random() * pool.length)];
@@ -204,15 +250,18 @@
 
   function initParticlesForAnomaly(aId) {
     state.ambientParticles = [];
-    if (aId === 'corridor_snow' || aId === 'corridor_bubbles' || aId === 'falling_plunger') {
-      const count = aId === 'falling_plunger' ? 28 : 75;
+    const isSnow = aId === 'corridor_snow' || aId === 's2_snow_inside';
+    const isBubble = aId === 'corridor_bubbles' || aId === 's2_bubbles_inside';
+    const isPlunger = aId === 'falling_plunger' || aId === 's2_plunger_rain';
+    if (isSnow || isBubble || isPlunger) {
+      const count = isPlunger ? 28 : 75;
       for (let i = 0; i < count; i++) {
         state.ambientParticles.push({
           x: Math.random() * WORLD_W,
           y: CEIL_Y + Math.random() * (FLOOR_Y - CEIL_Y),
-          vy: aId === 'corridor_bubbles' ? -(24 + Math.random() * 35) : (40 + Math.random() * 65),
+          vy: isBubble ? -(24 + Math.random() * 35) : (40 + Math.random() * 65),
           vx: (Math.random() - 0.5) * 30,
-          r: aId === 'corridor_snow' ? 2.5 + Math.random() * 3.5 : 8 + Math.random() * 11,
+          r: isSnow ? 2.5 + Math.random() * 3.5 : 8 + Math.random() * 11,
           phase: Math.random() * Math.PI * 2,
           hue: Math.random() * 360
         });
@@ -222,6 +271,7 @@
 
   function setupCorridor(anomaly) {
     state.currentAnomaly = anomaly;
+    state.selectedBallId = saveData.selectedBall;
     const aId = anomaly ? anomaly.id : null;
     const pr = getPlayerRadius();
 
@@ -235,17 +285,20 @@
     state.cameraX = 0;
     state.shake = 0;
 
-    // Walker setup
+    // Walker / Conductor setup
     state.walker.active = true;
     state.walker.x = 4200;
     state.walker.y = FLOOR_Y - 30;
     state.walker.speed = 115;
     state.walker.dir = -1;
 
-    if (aId === 'walker_none' || aId === 'chase_reichtangle' || aId === 'chase_boulder' ||
-        aId === 'chase_alien_king' || aId === 'chase_napoleon') {
+    if (aId === 'walker_none' || aId === 's2_cond_none' ||
+        aId === 'chase_reichtangle' || aId === 'chase_boulder' ||
+        aId === 'chase_alien_king' || aId === 'chase_napoleon' ||
+        aId === 's2_chase_reich' || aId === 's2_chase_slime' ||
+        aId === 's2_chase_alien' || aId === 's2_chase_napoleon') {
       state.walker.active = false;
-    } else if (aId === 'walker_fast') {
+    } else if (aId === 'walker_fast' || aId === 's2_cond_fast') {
       state.walker.speed = 420;
       state.walker.x = 4900;
     } else if (aId === 'walker_giant') {
@@ -254,7 +307,7 @@
     } else if (aId === 'walker_stare' || aId === 'walker_sleeping') {
       state.walker.x = 2750;
       state.walker.speed = 0;
-    } else if (aId === 'walker_reverse') {
+    } else if (aId === 'walker_reverse' || aId === 's2_cond_reverse') {
       state.walker.x = 620;
       state.walker.dir = 1;
       state.walker.speed = 110;
@@ -263,7 +316,7 @@
       state.walker.x = 3900;
     } else if (aId === 'walker_happy') {
       state.walker.speed = 155;
-    } else if (aId === 'doppelganger') {
+    } else if (aId === 'doppelganger' || aId === 's2_doppelganger') {
       state.walker.x = 3400;
       state.walker.speed = 110;
     }
@@ -309,6 +362,8 @@
   function resolveChoice(wentForward) {
     const hasAnomaly = !!state.currentAnomaly;
     const isCorrect = wentForward ? !hasAnomaly : hasAnomaly;
+    const isS2 = saveData.stage === 2;
+    const zeroLabel = isS2 ? '0号車' : '0番出口';
 
     if (state.exitNum === 0 && !state.tutorialDone && wentForward && !hasAnomaly) {
       state.tutorialDone = true;
@@ -318,21 +373,23 @@
       window.SoundFX.playCorrect();
       if (hasAnomaly) {
         const a = state.currentAnomaly;
-        const isNew = !saveData.found.includes(a.id);
+        const foundList = getStageFound();
+        const total = getStageAnomalies().length;
+        const isNew = !foundList.includes(a.id);
         if (isNew) {
-          saveData.found.push(a.id);
+          foundList.push(a.id);
           persistSave();
-          if (saveData.found.length >= window.ANOMALIES.length) {
+          if (foundList.length >= total) {
             window.SoundFX.playClearFanfare();
-            showToast(`🏆 祝・全${window.ANOMALIES.length}種類の異変を完全コンプリート！！`, 'success', 5.0);
+            showToast(`🏆 祝・ステージ${saveData.stage} 全${total}種類の異変を完全コンプリート！！`, 'success', 5.0);
           } else {
-            showToast(`✨ 新発見！「${a.name}」(★${a.diff}) を図鑑に登録！ (${saveData.found.length}/${window.ANOMALIES.length})`, 'success', 3.6);
+            showToast(`✨ 新発見！「${a.name}」(★${a.diff}) を図鑑に登録！ (${foundList.length}/${total})`, 'success', 3.6);
           }
         } else {
           showToast(`👍 ナイス判断！異変「${a.name}」を見抜いた！`, 'success', 2.4);
         }
       } else {
-        showToast('👌 異変なし！次の出口へ進もう！', 'info', 2.0);
+        showToast(isS2 ? '👌 異変なし！次の車両へ進もう！' : '👌 異変なし！次の出口へ進もう！', 'info', 2.0);
       }
 
       const nextExit = state.exitNum + 1;
@@ -345,12 +402,12 @@
       state.player.mood = 'hurt';
       if (saveData.showHints) {
         if (hasAnomaly) {
-          showToast(`❌ 0番出口へ逆戻り… 異変(★${state.currentAnomaly.diff})：${state.currentAnomaly.hint}`, 'danger', 5.0);
+          showToast(`❌ ${zeroLabel}へ逆戻り… 異変(★${state.currentAnomaly.diff})：${state.currentAnomaly.hint}`, 'danger', 5.0);
         } else {
-          showToast('❌ 0番出口へ逆戻り… さっきの通路は「異変なし」だったよ！', 'danger', 3.6);
+          showToast(`❌ ${zeroLabel}へ逆戻り… さっきの${isS2 ? '車両' : '通路'}は「異変なし」だったよ！`, 'danger', 3.6);
         }
       } else {
-        showToast('❌ 0番出口に戻ってしまった…', 'danger', 2.6);
+        showToast(`❌ ${zeroLabel}に戻ってしまった…`, 'danger', 2.6);
       }
 
       startFadeTransition(() => {
@@ -362,11 +419,12 @@
 
   function triggerCaught(reasonText) {
     if (state.mode !== 'playing') return;
+    const zeroLabel = saveData.stage === 2 ? '0号車' : '0番出口';
     window.SoundFX.playAlert();
     window.SoundFX.playWrong();
     state.player.mood = 'hurt';
     state.shake = 18;
-    showToast(`💥 ${reasonText} 0番出口に戻された！`, 'danger', 4.2);
+    showToast(`💥 ${reasonText} ${zeroLabel}に戻された！`, 'danger', 4.2);
 
     startFadeTransition(() => {
       state.exitNum = 0;
@@ -378,14 +436,24 @@
     state.mode = 'cleared';
     window.SoundFX.playClearFanfare();
     saveData.clears += 1;
-    if (saveData.bestTime === null || state.elapsedRun < saveData.bestTime) {
-      saveData.bestTime = state.elapsedRun;
+    const st = saveData.stage;
+    if (saveData.bestTimeByStage[st] === null || state.elapsedRun < saveData.bestTimeByStage[st]) {
+      saveData.bestTimeByStage[st] = state.elapsedRun;
     }
     persistSave();
 
+    const clearHeading = document.getElementById('clearHeading');
+    const clearSub = document.getElementById('clearSub');
+    if (clearHeading) {
+      clearHeading.textContent = st === 2 ? '8番のりばに到着！電車から脱出できたよ！' : '8番出口から脱出できたよ！';
+    }
+    if (clearSub) {
+      clearSub.textContent = st === 2 ? 'おめでとう！青い空のホームで仲間が待っていたよ！' : 'おめでとう！外の青空がまぶしいね！';
+    }
+
     document.getElementById('clearTimeVal').textContent = formatTime(state.elapsedRun);
-    document.getElementById('clearBestVal').textContent = formatTime(saveData.bestTime);
-    document.getElementById('clearDexVal').textContent = `${saveData.found.length} / ${window.ANOMALIES.length}`;
+    document.getElementById('clearBestVal').textContent = formatTime(saveData.bestTimeByStage[st]);
+    document.getElementById('clearDexVal').textContent = `${getStageFound(st).length} / ${getStageAnomalies(st).length}`;
     clearModal.classList.remove('hidden');
     spawnFireworks();
   }
@@ -480,9 +548,9 @@
     let moveDir = 0;
     if (keys.left) moveDir -= 1;
     if (keys.right) moveDir += 1;
-    if (aId === 'player_reverse_ctrl') moveDir = -moveDir;
+    if (aId === 'player_reverse_ctrl' || aId === 's2_reverse_ctrl') moveDir = -moveDir;
 
-    if (aId === 'player_slippery') {
+    if (aId === 'player_slippery' || aId === 's2_floor_ice') {
       // Ice physics!
       const targetVx = moveDir * baseSpeed;
       p.vx += (targetVx - p.vx) * Math.min(1, dt * 2.2);
@@ -504,8 +572,9 @@
     }
 
     // Jump physics (with Moon Gravity anomaly!)
-    const gravity = aId === 'player_moon_gravity' ? 380 : 1250;
-    const jumpPower = aId === 'player_moon_gravity' ? -360 : -430;
+    const isMoon = aId === 'player_moon_gravity' || aId === 's2_moon_gravity';
+    const gravity = isMoon ? 380 : 1250;
+    const jumpPower = isMoon ? -360 : -430;
     if (keys.jump && p.grounded) {
       p.vy = jumpPower;
       p.grounded = false;
@@ -545,9 +614,9 @@
     const targetCam = Math.max(0, Math.min(WORLD_W - VIEW_W, p.x - VIEW_W * 0.42));
     state.cameraX += (targetCam - state.cameraX) * Math.min(1, dt * 8.5);
 
-    // Update NPC Walker
+    // Update NPC Walker / Conductor
     if (state.walker.active) {
-      if (aId === 'doppelganger') {
+      if (aId === 'doppelganger' || aId === 's2_doppelganger') {
         state.walker.x -= p.vx * 0.78 * dt;
         state.walker.x = Math.max(260, Math.min(WORLD_W - 220, state.walker.x));
       } else {
@@ -573,7 +642,11 @@
     // Special anomaly updates
     const as = state.anomalyState;
 
-    if (aId === 'lights_flicker') {
+    if (aId === 's2_earthquake') {
+      state.shake = Math.max(state.shake, 5.5);
+    }
+
+    if (aId === 'lights_flicker' || aId === 's2_light_flicker') {
       as.flickerTimer -= dt;
       if (as.flickerTimer <= 0) {
         as.flickerDark = !as.flickerDark;
@@ -584,13 +657,14 @@
       }
     }
 
-    if (aId === 'door_knock') {
+    if (aId === 'door_knock' || aId === 's2_door_knock') {
       as.knockTimer -= dt;
       as.knockShake = Math.max(0, as.knockShake - dt * 15);
       if (as.knockTimer <= 0) {
         as.knockShake = 6;
         as.knockTimer = 0.22 + (Math.random() < 0.35 ? 0.65 : 0);
-        if (Math.abs(p.x - DOOR_XS[1]) < 750) window.SoundFX.playKnock();
+        const knockDoorX = saveData.stage === 2 ? window.Stage2Renderer.DOOR_XS[1] : DOOR_XS[1];
+        if (Math.abs(p.x - knockDoorX) < 750) window.SoundFX.playKnock();
       }
     }
 
@@ -604,7 +678,7 @@
       if (as.hussarX < -200) as.hussarX = WORLD_W + 200;
     }
 
-    if (aId === 'cat_ball') {
+    if (aId === 'cat_ball' || aId === 's2_cat_ball') {
       as.catX -= 85 * dt;
       if (as.catX < 200) as.catX = WORLD_W - 200;
     }
@@ -615,9 +689,11 @@
       }
     }
 
-    // Chase anomalies (4 thrilling chase variants!)
+    // Chase anomalies (Stage 1 & Stage 2)
     if (aId === 'chase_reichtangle' || aId === 'chase_boulder' ||
-        aId === 'chase_alien_king' || aId === 'chase_napoleon') {
+        aId === 'chase_alien_king' || aId === 'chase_napoleon' ||
+        aId === 's2_chase_reich' || aId === 's2_chase_slime' ||
+        aId === 's2_chase_alien' || aId === 's2_chase_napoleon') {
       if (!as.chaseActive && p.x > 1550) {
         as.chaseActive = true;
         as.chaseX = Math.min(WORLD_W - 100, p.x + 680);
@@ -625,29 +701,37 @@
         p.mood = 'hurt';
         const labels = {
           chase_reichtangle: '⚠️ うわっ！ライヒタングルだ！左の入口まで逃げろ！(Shiftでダッシュ)',
+          s2_chase_reich: '⚠️ うわっ！ライヒタングル車掌だ！左の車両へ逃げろ！(Shiftでダッシュ)',
           chase_boulder: '⚠️ 巨大スライムボールが転がってきた！左へダッシュ！',
+          s2_chase_slime: '⚠️ 車内に巨大スライムボールが転がってきた！左へダッシュ！',
           chase_alien_king: '⚠️ エイリアンキング襲来！左の入口まで逃げろ！(Shiftでダッシュ)',
-          chase_napoleon: '⚠️ ナポレオンが突撃してきた！左へ逃げろ！(Shiftでダッシュ)'
+          s2_chase_alien: '⚠️ エイリアンキングが乗車してきた！左へ逃げろ！(Shiftでダッシュ)',
+          chase_napoleon: '⚠️ ナポレオンが突撃してきた！左へ逃げろ！(Shiftでダッシュ)',
+          s2_chase_napoleon: '⚠️ ナポレオンが車内を突撃してきた！左へ逃げろ！(Shiftでダッシュ)'
         };
         showToast(labels[aId], 'danger', 3.4);
       }
       if (as.chaseActive) {
-        const chaseSpeed = aId === 'chase_napoleon' ? 320 : 300; // Walk=285, Dash=450
+        const chaseSpeed = (aId === 'chase_napoleon' || aId === 's2_chase_napoleon') ? 320 : 300;
         as.chaseX -= chaseSpeed * dt;
         state.shake = Math.max(state.shake, 3.0);
         if (Math.abs(as.chaseX - p.x) < 62) {
           const caughtMsg = {
             chase_reichtangle: 'ライヒタングルに捕まった！',
+            s2_chase_reich: 'ライヒタングル車掌に捕まった！',
             chase_boulder: '巨大スライムボールに押しつぶされた！',
+            s2_chase_slime: '巨大スライムボールに押しつぶされた！',
             chase_alien_king: 'エイリアンキングのビームに当たった！',
-            chase_napoleon: 'ナポレオンの突撃に吹っ飛ばされた！'
+            s2_chase_alien: 'エイリアンキングのビームに当たった！',
+            chase_napoleon: 'ナポレオンの突撃に吹っ飛ばされた！',
+            s2_chase_napoleon: 'ナポレオンの突撃に吹っ飛ばされた！'
           };
           triggerCaught(caughtMsg[aId]);
         }
       }
     }
 
-    if (aId === 'stalker_ball') {
+    if (aId === 'stalker_ball' || aId === 's2_stalker') {
       if (!as.stalkerActive && p.x > 900) {
         as.stalkerActive = true;
         as.stalkerX = Math.max(110, p.x - 420);
@@ -673,7 +757,7 @@
     const aId = state.currentAnomaly ? state.currentAnomaly.id : null;
 
     // Subtle dizzy sway anomaly
-    if (aId === 'screen_flip_subtle') {
+    if (aId === 'screen_flip_subtle' || aId === 's2_sway') {
       ctx.translate(VIEW_W / 2, VIEW_H / 2);
       ctx.rotate(Math.sin(state.time * 1.4) * 0.045);
       ctx.translate(-VIEW_W / 2, -VIEW_H / 2);
@@ -686,54 +770,53 @@
 
     const camX = state.cameraX;
 
-    // 1. Corridor base
-    drawCorridorBase(ctx, camX, aId);
+    if (saveData.stage === 2) {
+      // ===== STAGE 2: SUBWAY TRAIN CAR (8番のりば) =====
+      const S2 = window.Stage2Renderer;
+      S2.drawTrainBase(ctx, camX, aId, state);
+      S2.drawWindows(ctx, camX, aId, state);
+      S2.drawDoorsAndLED(ctx, camX, aId, state);
+      if (state.mode === 'clear_walk' || state.mode === 'cleared') {
+        S2.drawPlatformClear(ctx, camX, state);
+      }
+      S2.drawSeatsAndPassengers(ctx, camX, aId, state);
+      S2.drawCarPropsAndLights(ctx, camX, aId, state);
+      S2.drawStrapsAndAds(ctx, camX, aId, state);
+      S2.drawStage2CornerZones(ctx, camX, aId, state);
 
-    // 2. Clear outdoor stairs
-    if (state.mode === 'clear_walk' || state.mode === 'cleared') {
-      drawExitStairs(ctx, camX);
+      if (aId === 's2_gift') drawMysteryGift(ctx, camX);
+      if (aId === 's2_party') drawBallParty(ctx, camX);
+      if (aId === 's2_cat_ball') drawCatBall(ctx, camX);
+      if (aId === 's2_stalker' && state.anomalyState.stalkerActive) drawStalkerBall(ctx, camX);
+
+      S2.drawConductor(ctx, camX, aId, state);
+    } else {
+      // ===== STAGE 1: SUBWAY CORRIDOR (8番出口) =====
+      drawCorridorBase(ctx, camX, aId);
+      if (state.mode === 'clear_walk' || state.mode === 'cleared') {
+        drawExitStairs(ctx, camX);
+      }
+      if (aId === 'wall_windows') drawWallWindows(ctx, camX);
+      if (aId === 'wall_cracks') drawWallCracks(ctx, camX);
+      drawDoors(ctx, camX, aId);
+      drawRuleBoard(ctx, camX, aId);
+      drawPosters(ctx, camX, aId);
+      drawSubwayProps(ctx, camX, aId);
+      if (aId === 'wall_graffiti') drawWallGraffiti(ctx, camX);
+      drawCeilingAndSigns(ctx, camX, aId);
+      if (aId === 'ceiling_eyes') drawCeilingEyes(ctx, camX);
+      drawCornerZones(ctx, camX, aId);
+      if (aId === 'floor_puddle') drawFloorPuddle(ctx, camX);
+      if (aId === 'mystery_gift') drawMysteryGift(ctx, camX);
+      if (aId === 'ball_party') drawBallParty(ctx, camX);
+      if (aId === 'ufo_abduct') drawUFO(ctx, camX);
+      if (aId === 'hussar_flyby') drawHussarFlyby(ctx, camX);
+      if (aId === 'cat_ball') drawCatBall(ctx, camX);
+      if (aId === 'stalker_ball' && state.anomalyState.stalkerActive) drawStalkerBall(ctx, camX);
+      if (state.walker.active) drawWalker(ctx, camX, aId);
     }
 
-    // 3. Wall anomalies (windows / cracks / graffiti)
-    if (aId === 'wall_windows') drawWallWindows(ctx, camX);
-    if (aId === 'wall_cracks') drawWallCracks(ctx, camX);
-
-    // 4. Doors
-    drawDoors(ctx, camX, aId);
-
-    // 5. Rule board
-    drawRuleBoard(ctx, camX, aId);
-
-    // 6. Posters
-    drawPosters(ctx, camX, aId);
-
-    // 6.5. Subway props (benches, vending machines, trash bins, clocks, extinguishers, cameras, exit lights, route map)
-    drawSubwayProps(ctx, camX, aId);
-
-    if (aId === 'wall_graffiti') drawWallGraffiti(ctx, camX);
-
-    // 7. Ceiling lights & signs
-    drawCeilingAndSigns(ctx, camX, aId);
-    if (aId === 'ceiling_eyes') drawCeilingEyes(ctx, camX);
-
-    // 8. Corner zones
-    drawCornerZones(ctx, camX, aId);
-
-    // 9. Floor props (puddle / mystery gift / ball party)
-    if (aId === 'floor_puddle') drawFloorPuddle(ctx, camX);
-    if (aId === 'mystery_gift') drawMysteryGift(ctx, camX);
-    if (aId === 'ball_party') drawBallParty(ctx, camX);
-
-    // 10. Flying/Special entities
-    if (aId === 'ufo_abduct') drawUFO(ctx, camX);
-    if (aId === 'hussar_flyby') drawHussarFlyby(ctx, camX);
-    if (aId === 'cat_ball') drawCatBall(ctx, camX);
-    if (aId === 'stalker_ball' && state.anomalyState.stalkerActive) drawStalkerBall(ctx, camX);
-
-    // 11. Walker
-    if (state.walker.active) drawWalker(ctx, camX, aId);
-
-    // 12. Chasers
+    // 12. Chasers (shared between Stage 1 & 2)
     if (state.anomalyState.chaseActive) drawChaser(ctx, camX, aId);
 
     // 13. Player
@@ -2219,7 +2302,7 @@
     const cx = state.anomalyState.chaseX - camX;
     if (cx < -220 || cx > VIEW_W + 220) return;
 
-    if (aId === 'chase_reichtangle') {
+    if (aId === 'chase_reichtangle' || aId === 's2_chase_reich') {
       const rw = 104, rh = 246, ry = FLOOR_Y - rh;
       ctx.save();
       ctx.translate(cx, ry + rh / 2);
@@ -2235,17 +2318,17 @@
       ctx.fillStyle = '#dc2626'; ctx.font = '900 15px "M PLUS Rounded 1c", sans-serif'; ctx.textAlign = 'center';
       ctx.fillText('Guten Tag...', rw / 2, -22);
       ctx.restore();
-    } else if (aId === 'chase_boulder') {
+    } else if (aId === 'chase_boulder' || aId === 's2_chase_slime') {
       ctx.save();
       ctx.translate(cx, FLOOR_Y - 76);
       ctx.rotate(-state.time * 6);
       window.PBRenderer.drawBall(ctx, 0, 0, 76, 'slime_ball', { mood: 'angry', time: state.time });
       ctx.restore();
-    } else if (aId === 'chase_alien_king') {
+    } else if (aId === 'chase_alien_king' || aId === 's2_chase_alien') {
       window.PBRenderer.drawBall(ctx, cx, FLOOR_Y - 68, 66, 'boss_alien_king', {
         mood: 'angry', lookX: -0.22, time: state.time, moving: true
       });
-    } else if (aId === 'chase_napoleon') {
+    } else if (aId === 'chase_napoleon' || aId === 's2_chase_napoleon') {
       window.PBRenderer.drawBall(ctx, cx, FLOOR_Y - 56, 56, 'boss_napoleon', {
         mood: 'angry', lookX: -0.22, time: state.time, moving: true, hopFreq: 18
       });
@@ -2388,8 +2471,7 @@
     const pr = getPlayerRadius();
     const px = p.x - camX;
 
-    if (aId === 'player_shadow_missing') {
-      // Mask out the ground shadow by redrawing a tiny patch? Easier: clip above shadow!
+    if (aId === 'player_shadow_missing' || aId === 's2_shadow_missing') {
       ctx.save();
       ctx.beginPath();
       ctx.rect(0, 0, VIEW_W, FLOOR_Y - 1);
@@ -2407,7 +2489,7 @@
     }
 
     // Accessories anomalies on player!
-    if (aId === 'player_sunglasses') {
+    if (aId === 'player_sunglasses' || aId === 's2_player_shades') {
       ctx.save();
       ctx.fillStyle = '#0f172a';
       ctx.fillRect(px - 22 + p.facing * 4, p.y - 11, 18, 11);
@@ -2415,7 +2497,7 @@
       ctx.fillRect(px - 4 + p.facing * 4, p.y - 8, 8, 3);
       ctx.restore();
     }
-    if (aId === 'player_crown') {
+    if (aId === 'player_crown' || aId === 's2_player_crown') {
       ctx.save();
       const cy = p.y - pr - 4;
       ctx.fillStyle = '#facc15';
@@ -2434,18 +2516,37 @@
       ctx.stroke();
       ctx.restore();
     }
+    if (aId === 's2_player_hat') {
+      ctx.save();
+      const hy = p.y - pr - 2;
+      ctx.fillStyle = '#1d4ed8';
+      ctx.strokeStyle = '#0f172a';
+      ctx.lineWidth = 2.2;
+      roundRect(ctx, px - 20, hy - 14, 40, 14, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#facc15';
+      ctx.fillRect(px - 18, hy - 5, 36, 4);
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(px - 24, hy - 1, 48, 4);
+      ctx.restore();
+    }
   }
 
   function drawAmbientParticles(ctx, camX, aId) {
+    const isSnow = aId === 'corridor_snow' || aId === 's2_snow_inside';
+    const isBubble = aId === 'corridor_bubbles' || aId === 's2_bubbles_inside';
+    const isPlunger = aId === 'falling_plunger' || aId === 's2_plunger_rain';
+
     for (const pt of state.ambientParticles) {
       const px = pt.x - camX;
       if (px < -40 || px > VIEW_W + 40) continue;
-      if (aId === 'corridor_snow') {
+      if (isSnow) {
         ctx.fillStyle = 'rgba(255,255,255,0.9)';
         ctx.beginPath();
         ctx.arc(px, pt.y, pt.r, 0, Math.PI * 2);
         ctx.fill();
-      } else if (aId === 'corridor_bubbles') {
+      } else if (isBubble) {
         ctx.strokeStyle = `hsla(${pt.hue}, 90%, 65%, 0.85)`;
         ctx.fillStyle = `hsla(${pt.hue}, 90%, 85%, 0.25)`;
         ctx.lineWidth = 2;
@@ -2453,14 +2554,12 @@
         ctx.arc(px, pt.y, pt.r, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
-      } else if (aId === 'falling_plunger') {
+      } else if (isPlunger) {
         ctx.save();
         ctx.translate(px, pt.y);
         ctx.rotate(Math.sin(state.time * 4 + pt.phase) * 0.5);
-        // Wooden handle
         ctx.fillStyle = '#b45309';
         ctx.fillRect(-3, -24, 6, 26);
-        // Red rubber cup
         ctx.fillStyle = '#dc2626';
         ctx.beginPath();
         ctx.arc(0, 4, 12, Math.PI, 0);
@@ -2471,16 +2570,16 @@
   }
 
   function drawLightingOverlay(ctx, aId) {
-    if (aId === 'lights_flicker' && state.anomalyState.flickerDark) {
+    if ((aId === 'lights_flicker' || aId === 's2_light_flicker') && state.anomalyState.flickerDark) {
       ctx.fillStyle = 'rgba(2, 6, 23, 0.84)';
       ctx.fillRect(0, 0, VIEW_W, VIEW_H);
       return;
     }
-    if (aId === 'lights_red') {
+    if (aId === 'lights_red' || aId === 's2_light_red') {
       ctx.fillStyle = 'rgba(220, 38, 38, 0.22)';
       ctx.fillRect(0, 0, VIEW_W, VIEW_H);
     }
-    if (aId === 'screen_sepia') {
+    if (aId === 'screen_sepia' || aId === 's2_sepia') {
       ctx.fillStyle = 'rgba(120, 75, 20, 0.28)';
       ctx.fillRect(0, 0, VIEW_W, VIEW_H);
     }
@@ -2522,6 +2621,7 @@
       btn.appendChild(label);
       btn.addEventListener('click', () => {
         saveData.selectedBall = ball.id;
+        state.selectedBallId = ball.id;
         persistSave();
         buildCharSelector();
         window.SoundFX.ensureCtx();
@@ -2531,14 +2631,50 @@
     });
   }
 
+  function updateStageSelectorUI() {
+    if (!stageSelector) return;
+    stageSelector.querySelectorAll('.stage-btn').forEach(btn => {
+      btn.classList.toggle('active', Number(btn.dataset.stage) === saveData.stage);
+    });
+    updateHud();
+  }
+
+  if (stageSelector) {
+    stageSelector.addEventListener('click', (e) => {
+      const btn = e.target.closest('.stage-btn');
+      if (!btn) return;
+      saveData.stage = Number(btn.dataset.stage) === 2 ? 2 : 1;
+      persistSave();
+      updateStageSelectorUI();
+      setupCorridor(null);
+      state.mode = 'title';
+      window.SoundFX.ensureCtx();
+      window.SoundFX.playBounce(1.2);
+    });
+  }
+
   function renderDexCards() {
     dexGrid.innerHTML = '';
-    dexProgress.textContent = `${saveData.found.length} / ${window.ANOMALIES.length} 発見！`;
+    const list = getStageAnomalies(currentDexStage);
+    const found = getStageFound(currentDexStage);
+
+    if (dexTitle) {
+      dexTitle.textContent = currentDexStage === 2
+        ? '📖 異変図鑑（ステージ2：地下鉄車内 120種）'
+        : '📖 異変図鑑（ステージ1：地下通路 120種）';
+    }
+    dexProgress.textContent = `${found.length} / ${list.length} 発見！`;
+
+    if (dexStageTabs) {
+      dexStageTabs.querySelectorAll('.dex-stage-tab').forEach(t => {
+        t.classList.toggle('active', Number(t.dataset.stage) === currentDexStage);
+      });
+    }
 
     const diffLabel = { 1: '★1 かんたん', 2: '★2 ふつう', 3: '★3 むずかしい' };
 
-    window.ANOMALIES.forEach((a, idx) => {
-      const unlocked = saveData.found.includes(a.id);
+    list.forEach((a, idx) => {
+      const unlocked = found.includes(a.id);
       if (currentDexFilter === 'd1' && a.diff !== 1) return;
       if (currentDexFilter === 'd2' && a.diff !== 2) return;
       if (currentDexFilter === 'd3' && a.diff !== 3) return;
@@ -2553,15 +2689,25 @@
           <span class="dex-diff d${a.diff}">${diffLabel[a.diff]}</span>
         </div>
         <div class="dex-name">${unlocked ? a.name : '？？？？？？'}</div>
-        <div class="dex-desc">${unlocked ? a.hint : 'まだ見つけていない異変だよ。長い通路をよく探してみよう！'}</div>
+        <div class="dex-desc">${unlocked ? a.hint : 'まだ見つけていない異変だよ。よく観察して探してみよう！'}</div>
       `;
       dexGrid.appendChild(card);
     });
   }
 
   function openDex() {
+    currentDexStage = saveData.stage;
     renderDexCards();
     dexModal.classList.remove('hidden');
+  }
+
+  if (dexStageTabs) {
+    dexStageTabs.addEventListener('click', (e) => {
+      const tab = e.target.closest('.dex-stage-tab');
+      if (!tab) return;
+      currentDexStage = Number(tab.dataset.stage) === 2 ? 2 : 1;
+      renderDexCards();
+    });
   }
 
   if (dexFilters) {
@@ -2613,14 +2759,6 @@
     persistSave();
   });
 
-  if (diffModeSelect) {
-    diffModeSelect.value = saveData.diffMode;
-    diffModeSelect.addEventListener('change', () => {
-      saveData.diffMode = diffModeSelect.value;
-      persistSave();
-    });
-  }
-
   btnStart.addEventListener('click', startNewRun);
   btnPlayAgain.addEventListener('click', startNewRun);
   btnDex.addEventListener('click', openDex);
@@ -2629,30 +2767,32 @@
 
   if (btnResetData) {
     btnResetData.addEventListener('click', () => {
-      const ok = window.confirm('見つけた異変図鑑とベストタイムをすべてリセットして、未発見（0 / 120）の状態に戻しますか？');
+      const stageName = currentDexStage === 2 ? 'ステージ2（地下鉄車内）' : 'ステージ1（地下通路）';
+      const ok = window.confirm(`${stageName}の見つけた異変図鑑とベストタイムをリセットして、未発見（0 / 120）に戻しますか？`);
       if (!ok) return;
-      saveData.found = [];
-      saveData.bestTime = null;
-      saveData.clears = 0;
+      saveData.foundByStage[currentDexStage] = [];
+      saveData.bestTimeByStage[currentDexStage] = null;
       state.lastAnomalyId = null;
-      try {
-        localStorage.removeItem('polandball_exit8_save_v1');
-      } catch (_) {}
+      if (currentDexStage === 1) {
+        try { localStorage.removeItem('polandball_exit8_save_v1'); } catch (_) {}
+      }
       persistSave();
       updateHud();
       renderDexCards();
-      showToast('🗑 データをリセットしました！（図鑑 0 / 120）', 'info', 3.0);
+      showToast(`🗑 ${stageName}のデータをリセットしました！（0 / 120）`, 'info', 3.0);
     });
   }
 
   btnTitle.addEventListener('click', () => {
     state.mode = 'title';
+    updateStageSelectorUI();
     titleModal.classList.remove('hidden');
     guideBanner.classList.add('hidden');
   });
   btnClearTitle.addEventListener('click', () => {
     clearModal.classList.add('hidden');
     state.mode = 'title';
+    updateStageSelectorUI();
     titleModal.classList.remove('hidden');
   });
 
@@ -2664,7 +2804,7 @@
 
   // Init
   buildCharSelector();
-  updateHud();
+  updateStageSelectorUI();
   setupCorridor(null);
   state.mode = 'title';
 
